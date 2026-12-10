@@ -16,7 +16,7 @@ let loadSeq = 0;
 export async function selectIncident(id: string, url?: UrlState) {
   const seq = ++loadSeq;
   const st = useStore.getState();
-  st.set({ loading: 0, error: null, playing: false, incidentId: id, follow: null, selectedHotspot: null, selectedEvent: null, compare: null });
+  st.set({ loading: 0, error: null, playing: false, incidentId: id, follow: null, selectedHotspot: null, selectedEvent: null, compare: null, forecast: null, hindcast: null, front: null, modelInfo: null, forecastView: "forecast" });
   try {
     const item = useStore.getState().index.find((i) => i.id === id);
     const b = await loadIncident(id, (p) => seq === loadSeq && useStore.getState().set({ loading: p }), item?.live?.updated);

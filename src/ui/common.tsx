@@ -4,13 +4,14 @@ import { useT } from "../i18n";
 
 export function Chip({ p, title }: { p: Prov; title?: string }) {
   const t = useT();
-  const label = { real: t("p_real"), derived: t("p_derived"), reported: t("p_reported"), external: t("p_external"), sim: t("p_sim") }[p];
+  const label = { real: t("p_real"), derived: t("p_derived"), reported: t("p_reported"), external: t("p_external"), sim: t("p_sim"), model: t("p_model") }[p];
   const tips: Record<Prov, string> = {
     real: "Measured directly by a satellite or station",
     derived: "Computed by Emberline from real measurements (see Methods)",
     reported: "Published by an agency or the press (source linked)",
     external: "Third-party dataset used as is",
     sim: "Simulated: a rehearsal, not a record of what happened",
+    model: "Projected by Emberline's spread model, calibrated on the observed fire and scored against what happened next",
   };
   return (
     <span className={`chip ${p}`} title={title ?? tips[p]}>

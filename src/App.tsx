@@ -11,6 +11,7 @@ import { loadIndex } from "./data/load";
 import { selectIncident } from "./app-actions";
 import { readUrl, syncUrl } from "./url";
 import { passesWithFire } from "./data/analytics";
+import { runForecast, useSpreadModel } from "./model/actions";
 
 function usePlayback() {
   useEffect(() => {
@@ -76,6 +77,12 @@ function useKeyboard() {
           s.set({ follow: null });
           s.flyTo({ bounds: b.meta.bbox, pitch: s.view3d ? 52 : 0, bearing: -12 });
           break;
+        case "f":
+        case "F":
+          if (e.metaKey || e.ctrlKey || e.altKey) return;
+          s.set({ playing: false, mode: "incident" });
+          void runForecast();
+          break;
         case "Escape":
           s.set({ follow: null, cameraOpen: false, panel: null, sheetOpen: false });
           break;
@@ -96,6 +103,7 @@ export function App() {
   const t = useT();
   usePlayback();
   useKeyboard();
+  useSpreadModel();
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;

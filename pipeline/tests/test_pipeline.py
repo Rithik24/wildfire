@@ -118,3 +118,18 @@ def test_compass_dir():
     assert compass_dir([0, 0], [0, 1]) == "N"
     assert compass_dir([0, 0], [1, 1]) == "NE"
     assert compass_dir([10, 10], [9, 10]) == "W"
+
+
+def test_worldcover_tiles_and_overview():
+    from pipeline.landcover import overview_level, tile_name, tiles_for
+    assert tile_name(-121.8, 40.0) == "N39W123"
+    assert tile_name(-57.1, -19.5) == "S21W060"
+    assert tile_name(141.7, 39.0) == "N39E141"
+    # a bbox straddling a 3-degree line needs both tiles
+    assert sorted(tiles_for([141.6, 38.9, 141.9, 39.2])) == ["N36E141", "N39E141"]
+    # >= 2 WorldCover samples per grid cell, as coarse as possible
+    assert overview_level(40) == 0  # 20 m
+    assert overview_level(80) == 1  # 40 m
+    assert overview_level(150) == 1
+    assert overview_level(160) == 2  # 80 m
+    assert overview_level(30) is None  # full 10 m

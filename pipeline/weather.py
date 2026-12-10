@@ -182,16 +182,20 @@ def run_openmeteo(incident_id, out_dir):
     t1 = dt.datetime.fromisoformat(m["end"].replace("Z", "+00:00"))
     now = dt.datetime.now(dt.timezone.utc)
     params = {"latitude": round(lat, 4), "longitude": round(lon, 4), "hourly": OM_VARS, "timezone": "GMT", "wind_speed_unit": "kmh"}
+    keep_until = t1
     if (now - t0).days < 90:
-        params.update({"past_days": min(92, (now - t0).days + 2), "forecast_days": 1})
+        # a fire still burning: also keep the next day and a half of forecast hours, so the
+        # spread model in the browser can project the fire forward from the latest scan
+        params.update({"past_days": min(92, (now - t0).days + 2), "forecast_days": 3})
         url = OPEN_METEO
+        keep_until = t1 + dt.timedelta(hours=36)
     else:
         params.update({"start_date": t0.date().isoformat(), "end_date": t1.date().isoformat()})
         url = OPEN_METEO_ARCHIVE
     r = requests.get(url, params=params, timeout=60)
     r.raise_for_status()
     j = r.json()
-    hours = parse_openmeteo(j, t0, t1)
+    hours = parse_openmeteo(j, t0, keep_until)
     out = {
         "station": {"id": "open-meteo", "name": "Open-Meteo model, fire centre", "lat": j.get("latitude", lat), "lon": j.get("longitude", lon), "elev_m": j.get("elevation", 0)},
         "source": "Open-Meteo hourly weather model data (CC BY 4.0)",
@@ -200,6 +204,8 @@ def run_openmeteo(incident_id, out_dir):
         "hourly": hours,
         "notes": [],
     }
+    if keep_until > t1:
+        out["forecast_from"] = int(t1.timestamp())  # later hours are model forecast, not analysis
     with open(os.path.join(out_dir, incident_id, "weather.json"), "w") as f:
         json.dump(out, f, separators=(",", ":"))
     print(f"{incident_id}: {len(hours)} model hours from Open-Meteo")

@@ -1,6 +1,6 @@
 // Shapes of the incident package written by pipeline/build_incident.py.
 
-export type Prov = "real" | "derived" | "reported" | "external" | "sim";
+export type Prov = "real" | "derived" | "reported" | "external" | "sim" | "model";
 
 export interface Pass {
   t: number;
@@ -61,6 +61,10 @@ export interface IncidentMeta {
     height: number;
     res_m: number;
     corners: [number, number][];
+    /** EPSG:3857 top-left corner and cell size */
+    x0?: number;
+    y1?: number;
+    res_mercator?: number;
   };
   arrival_step_min: number;
   method: {
@@ -99,6 +103,11 @@ export interface IncidentMeta {
   icp: { name: string; lonlat: [number, number] };
   fleet: "us" | "br" | "intl";
   live?: LiveInfo;
+  landcover?: {
+    source: string;
+    year: number;
+    classes: { code: number; label: string; color: string; ha: number; burned_ha: number }[];
+  };
   imagery?: {
     corners: [number, number][];
     res_m: number;
@@ -153,6 +162,8 @@ export interface Weather {
   prov?: Prov;
   hourly: WeatherHour[];
   notes: { t: number; kind: string; metar: string }[];
+  /** hours from this time on are model forecast (live fires) */
+  forecast_from?: number;
 }
 
 export interface Arrival {
@@ -220,6 +231,8 @@ export interface IncidentBundle {
   weather: Weather | null;
   arrival: Arrival;
   perimeters: Perimeters;
+  /** ESA WorldCover class per grid cell, or null */
+  landcover: Uint8Array | null;
   base: string; // URL prefix of the package
   version: string; // query string appended to package files ("" for archived incidents)
 }

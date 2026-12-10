@@ -18,7 +18,11 @@ const out = process.argv[3] ?? "screenshots";
 const fs = await import("node:fs");
 fs.mkdirSync(out, { recursive: true });
 
-const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+// CHROMIUM=/path/to/chrome uses a browser that is already installed instead of Playwright's own.
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM || undefined,
+  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+});
 const index = await (await fetch(new URL("data/index.json", base))).json();
 let failures = 0;
 

@@ -17,7 +17,11 @@ const out = process.argv[3] ?? "screenshots";
 const fs = await import("node:fs");
 fs.mkdirSync(out, { recursive: true });
 
-const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+// CHROMIUM=/path/to/chrome uses a browser that is already installed instead of Playwright's own.
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM || undefined,
+  args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+});
 const ctx = await browser.newContext({ viewport: { width: 1600, height: 940 }, permissions: ["clipboard-read", "clipboard-write"] });
 const page = await ctx.newPage();
 const errors = [];
@@ -201,6 +205,54 @@ await check("hover readout", async () => {
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.waitForTimeout(300);
   return (await page.locator(".hover-tip").count()) === 1;
+});
+
+await check("spread forecast: issue, score, verify, timeline band", async () => {
+  await page.keyboard.press("1");
+  await st(() => window.__store.getState().setTime(Date.parse("2024-07-26T22:00:00Z") / 1000));
+  await page.locator('[data-action="forecast"]').click();
+  await page.waitForFunction(() => window.__store.getState().forecast?.status === "done", null, { timeout: 60000 });
+  const r = await st(() => {
+    const f = window.__store.getState().forecast.result;
+    return { pred: f.predictedCells, obs: f.observedCells, s: f.skill?.sorensen, sr: f.skillRef?.sorensen, vis: window.__map.getLayoutProperty("forecast", "visibility") };
+  });
+  if (!(r.pred > 1000 && r.obs > 1000 && r.s > 0.1 && r.sr > 0 && r.vis !== "none")) return false;
+  await page.locator('[data-action="verify"]').click();
+  const v = await st(() => window.__store.getState().forecastView);
+  const band = await page.locator(".tl-forecast").count();
+  const bars = await page.locator(".skill-row").count();
+  await page.locator('[data-card="forecast"] .seg button', { hasText: "Forecast" }).click();
+  return v === "verify" && band === 1 && bars === 2;
+});
+
+await check("F key forecasts from the cursor", async () => {
+  await st(() => window.__store.getState().setTime(Date.parse("2024-07-27T22:00:00Z") / 1000));
+  await page.locator("body").press("f");
+  await page.waitForFunction(() => window.__store.getState().forecast?.status === "done" && window.__store.getState().forecast.issue === Date.parse("2024-07-27T22:00:00Z") / 1000, null, { timeout: 60000 });
+  return true;
+});
+
+await check("hindcast scores forecasts through the fire", async () => {
+  await page.locator('[data-action="hindcast"]').click();
+  await page.waitForFunction(() => window.__store.getState().hindcast?.status === "done", null, { timeout: 240000 });
+  const h = await st(() => window.__store.getState().hindcast);
+  const dots = await page.locator(".hc-chart .mod").count();
+  return h.points.length >= 20 && dots === h.points.length && h.points.every((p) => p.sorensen >= 0 && p.sorensen <= 1);
+});
+
+await check("front-speed arrows and land cover", async () => {
+  await page.waitForFunction(() => window.__store.getState().front?.vectors.length > 10, null, { timeout: 30000 });
+  await page.locator('[data-card="front"] button').first().click();
+  await page.waitForTimeout(500);
+  const ros = await st(() => window.__map.getLayoutProperty("ros", "visibility"));
+  const feats = await st(() => window.__map.querySourceFeatures("ros").length);
+  await page.locator('[data-card="front"] button').first().click();
+  const rows = await page.locator(".lc-row").count();
+  await page.locator('[data-card="landcover"] .card-foot button').click();
+  const lc = await st(() => window.__map.getLayoutProperty("landcover", "visibility"));
+  await page.locator('[data-card="landcover"] .card-foot button').click();
+  await st(() => window.__store.getState().set({ forecast: null, hindcast: null }));
+  return ros === "visible" && feats > 0 && rows >= 2 && lc === "visible";
 });
 
 await check("drone mode: select, camera palettes, zoom, full view, follow", async () => {

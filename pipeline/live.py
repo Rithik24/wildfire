@@ -265,7 +265,7 @@ def main():
     a = ap.parse_args()
     from timezonefinder import TimezoneFinder
 
-    from . import build_incident, sentinel2, weather
+    from . import build_incident, landcover, sentinel2, weather
 
     live_raw = os.path.join(a.raw, "live")
     meta = json.load(open(os.path.join(live_raw, "complexes.json")))
@@ -308,6 +308,10 @@ def main():
             except Exception as exc:
                 print(f"  weather skipped: {exc}", file=sys.stderr)
             thumbnail(out_dir)
+            try:
+                landcover.run(pid, a.out)
+            except Exception as exc:  # the spread model falls back to "everything burns"
+                print(f"  land cover skipped: {exc}", file=sys.stderr)
             m = json.load(open(os.path.join(out_dir, "incident.json")))
             m["live"] = {"updated": t_end.strftime("%Y-%m-%dT%H:%MZ"), "rank": inc["rank"], "active_24h": c["recent_24h"]}
             with open(os.path.join(out_dir, "incident.json"), "w") as f:

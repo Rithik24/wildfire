@@ -4,7 +4,9 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { useStore, type LayerId } from "../store";
 import { FireCanvas } from "./fireCanvas";
 import { Scene3D, type ObjKind, type SceneFrame, type ScreenLabel } from "./scene3d";
-import { activeHotspots, cellAt, detectionRange, FRONT_WINDOW_S, windToward } from "../data/analytics";
+import { activeHotspots, cellAt, detectionRange, FRONT_WINDOW_S, gridToLngLat, windToward } from "../data/analytics";
+import { GridCanvas, hexRgb, ROS_STOPS } from "./overlays";
+import type { FrontSpeed } from "../model/client";
 import { daylight, sunPosition } from "../lib/sun";
 import { opsAt } from "../sim/ops";
 import { getSims } from "../sim/registry";
@@ -76,6 +78,9 @@ export function MapView() {
     map.addControl(new maplibregl.ScaleControl({ unit: st.units === "imperial" ? "imperial" : "metric" }), "bottom-right");
 
     const fire = new FireCanvas(b.arrival);
+    const fcCanvas = new GridCanvas(b.arrival.width, b.arrival.height);
+    const lcCanvas = b.landcover ? new GridCanvas(b.arrival.width, b.arrival.height) : null;
+    let lastFcKey = "";
     const scene = new Scene3D(b.meta.center);
     (window as unknown as { __scene: Scene3D }).__scene = scene;
     const { drones, ops } = getSims(b);
@@ -119,8 +124,15 @@ export function MapView() {
         source: "hill",
         paint: { "hillshade-exaggeration": 0.35, "hillshade-shadow-color": "#2b1d10", "hillshade-highlight-color": "#fff8ec", "hillshade-accent-color": "#5c4630" },
       });
+      if (lcCanvas && b.landcover && b.meta.landcover) {
+        lcCanvas.paintClasses(b.landcover, new Map(b.meta.landcover.classes.map((c) => [c.code, hexRgb(c.color)])));
+        map.addSource("landcover", { type: "canvas", canvas: lcCanvas.canvas, coordinates: gridCorners, animate: false });
+        map.addLayer({ id: "landcover", type: "raster", source: "landcover", paint: { "raster-resampling": "nearest", "raster-fade-duration": 0 } });
+      }
       map.addSource("fire", { type: "canvas", canvas: fire.canvas, coordinates: gridCorners, animate: false });
       map.addLayer({ id: "fire", type: "raster", source: "fire", paint: { "raster-resampling": "linear", "raster-fade-duration": 0 } });
+      map.addSource("forecast", { type: "canvas", canvas: fcCanvas.canvas, coordinates: gridCorners, animate: false });
+      map.addLayer({ id: "forecast", type: "raster", source: "forecast", paint: { "raster-resampling": "nearest", "raster-fade-duration": 0 } });
 
       map.addSource("perimeters", { type: "geojson", data: emptyFC() });
       map.addLayer({
@@ -182,6 +194,25 @@ export function MapView() {
           "circle-pitch-alignment": "map",
         },
       });
+      map.addSource("ros", { type: "geojson", data: emptyFC() });
+      const rosWidth = (extra: number) => ["interpolate", ["linear"], ["zoom"], 8, 1.6 + extra, 12, 3.2 + extra, 15, 5 + extra] as unknown as number;
+      map.addLayer({
+        id: "ros-casing",
+        type: "line",
+        source: "ros",
+        paint: { "line-color": "rgba(20,12,8,0.75)", "line-width": rosWidth(2.2) },
+        layout: { "line-cap": "round", "line-join": "round" },
+      });
+      map.addLayer({
+        id: "ros",
+        type: "line",
+        source: "ros",
+        paint: {
+          "line-color": ["interpolate", ["linear"], ["get", "speed"], ...ROS_STOPS.flat()] as unknown as string,
+          "line-width": rosWidth(0),
+        },
+        layout: { "line-cap": "round", "line-join": "round" },
+      });
       map.addLayer({ id: "places", type: "raster", source: "places", paint: { "raster-opacity": 0.9 } });
       map.addLayer(scene);
       scene.onLabels = applyLabels;
@@ -190,6 +221,7 @@ export function MapView() {
       setTimeout(() => el.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"), 50);
       applyView();
       applyLayers();
+      setFront(useStore.getState().front);
       frame(true);
     }
 
@@ -306,7 +338,18 @@ export function MapView() {
       const opsOn = L.ops.on;
       for (const id of ["containment", "containment-casing", "drops"]) vis(id, opsOn);
       vis("places", L.labels.on);
+      vis("landcover", L.landcover.on);
+      if (map.getLayer("landcover")) map.setPaintProperty("landcover", "raster-opacity", L.landcover.opacity);
+      vis("forecast", L.forecast.on);
+      if (map.getLayer("forecast")) map.setPaintProperty("forecast", "raster-opacity", L.forecast.opacity);
+      vis("ros", L.ros.on);
+      vis("ros-casing", L.ros.on);
+      if (map.getLayer("ros")) {
+        map.setPaintProperty("ros", "line-opacity", L.ros.opacity);
+        map.setPaintProperty("ros-casing", "line-opacity", L.ros.opacity);
+      }
       lastPaintKey = "";
+      lastFcKey = "";
       lastDetKey = -1;
       lastOpsKey = -1;
       lastPerimKey = -1;
@@ -362,6 +405,21 @@ export function MapView() {
           frontWindow: FRONT_WINDOW_S,
         });
         const src = map.getSource("fire") as maplibregl.CanvasSource | undefined;
+        if (src) {
+          src.play();
+          requestAnimationFrame(() => src.pause());
+        }
+      }
+
+      // spread forecast: repaints when issued, when the view changes and (forecast view) as the
+      // real fire eats into the projected area
+      const fc = s2.forecast?.status === "done" ? s2.forecast.result ?? null : null;
+      const fcKey = fc ? [fc.issue, fc.horizonH, s2.forecastView, s2.forecastView === "forecast" && t > fc.issue ? Math.floor(Math.min(t, fc.issue + fc.horizonH * 3600) / 600) : 0].join("|") : "none";
+      if (L.forecast.on && (force || fcKey !== lastFcKey)) {
+        lastFcKey = fcKey;
+        if (fc) fcCanvas.paintForecast(fc, b.arrival.t, s2.forecastView, t);
+        else fcCanvas.clear();
+        const src = map.getSource("forecast") as maplibregl.CanvasSource | undefined;
         if (src) {
           src.play();
           requestAnimationFrame(() => src.pause());
@@ -550,7 +608,44 @@ export function MapView() {
         }
       }
       if (s.theme !== p.theme) frame(true);
+      if (s.forecast !== p.forecast || s.forecastView !== p.forecastView) {
+        lastFcKey = "";
+        frame(true);
+      }
+      if (s.front !== p.front) setFront(s.front);
     });
+
+    // front-speed arrows: tail on the edge of the fire, pointing the way that part advanced
+    function setFront(f: FrontSpeed | null) {
+      const src = map.getSource("ros") as GeoJSONSource | undefined;
+      if (!src) return;
+      if (!f || !f.vectors.length) return src.setData(emptyFC());
+      const feats: GeoJSON.Feature[] = [];
+      const top = Math.max(1, f.max);
+      for (const v of f.vectors) {
+        const L = f.binCells * (0.45 + 0.75 * Math.sqrt(v.speed / top));
+        const x0 = v.x + 0.5;
+        const y0 = v.y + 0.5;
+        const x1 = x0 + v.dx * L;
+        const y1 = y0 + v.dy * L;
+        const hl = L * 0.32;
+        const ang = Math.atan2(v.dy, v.dx);
+        const wing = (a: number): [number, number] => [x1 + Math.cos(ang + a) * hl, y1 + Math.sin(ang + a) * hl];
+        const [w1, w2] = [wing(2.6), wing(-2.6)];
+        feats.push({
+          type: "Feature",
+          geometry: {
+            type: "MultiLineString",
+            coordinates: [
+              [gridToLngLat(b, x0, y0), gridToLngLat(b, x1, y1)],
+              [gridToLngLat(b, w1[0], w1[1]), gridToLngLat(b, x1, y1), gridToLngLat(b, w2[0], w2[1])],
+            ],
+          },
+          properties: { speed: v.speed },
+        });
+      }
+      src.setData({ type: "FeatureCollection", features: feats });
+    }
 
     const ro = new ResizeObserver(() => map.resize());
     ro.observe(el.current);

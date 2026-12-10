@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { IncidentBundle, IncidentIndexItem } from "./data/types";
 import type { Lang } from "./i18n";
+import type { ForecastResult, FrontSpeed, HindcastPoint } from "./model/client";
 
 export type Mode = "incident" | "drones" | "resources";
 
@@ -19,7 +20,10 @@ export type LayerId =
   | "smoke"
   | "wind"
   | "ops"
-  | "labels";
+  | "labels"
+  | "forecast"
+  | "ros"
+  | "landcover";
 
 export interface LayerState {
   on: boolean;
@@ -42,7 +46,26 @@ export const DEFAULT_LAYERS: Record<LayerId, LayerState> = {
   wind: { on: true, opacity: 1 },
   ops: { on: true, opacity: 1 },
   labels: { on: false, opacity: 1 },
+  forecast: { on: true, opacity: 0.75 },
+  ros: { on: false, opacity: 1 },
+  landcover: { on: false, opacity: 0.65 },
 };
+
+export interface ForecastState {
+  issue: number;
+  horizonH: number;
+  status: "running" | "done" | "error";
+  result?: ForecastResult;
+  error?: string;
+}
+
+export interface HindcastState {
+  horizonH: number;
+  status: "running" | "done" | "error";
+  done: number;
+  total: number;
+  points: HindcastPoint[];
+}
 
 export interface Hover {
   x: number;
@@ -91,6 +114,13 @@ interface State {
   selectedEvent: number | null;
   selectedHotspot: string | null;
 
+  forecast: ForecastState | null;
+  forecastHorizon: number;
+  forecastView: "forecast" | "verify";
+  hindcast: HindcastState | null;
+  front: FrontSpeed | null;
+  modelInfo: { dem: boolean; fuel: boolean } | null;
+
   units: "metric" | "imperial";
   tz: "local" | "utc";
   lang: Lang;
@@ -138,6 +168,13 @@ export const useStore = create<State>((set, get) => ({
   selectedUnit: null,
   selectedEvent: null,
   selectedHotspot: null,
+
+  forecast: null,
+  forecastHorizon: 24,
+  forecastView: "forecast",
+  hindcast: null,
+  front: null,
+  modelInfo: null,
 
   units: "metric",
   tz: "local",

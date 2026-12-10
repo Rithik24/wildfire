@@ -91,13 +91,14 @@ export function TimeChart(p: ChartProps) {
     return s.v[best] ?? 0;
   };
 
-  const onMove = (e: React.PointerEvent) => {
-    if (!geo) return;
+  // time under the pointer, from the event itself (a click must not depend on a render since the last move)
+  const timeAt = (e: React.MouseEvent): number | null => {
+    if (!geo) return null;
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const f = (e.clientX - r.left - PAD.l) / geo.iw;
-    if (f < 0 || f > 1) return setHover(null);
-    setHover(p.domain[0] + f * (p.domain[1] - p.domain[0]));
+    return f < 0 || f > 1 ? null : p.domain[0] + f * (p.domain[1] - p.domain[0]);
   };
+  const onMove = (e: React.PointerEvent) => setHover(timeAt(e));
 
   return (
     <div className="chart">
@@ -124,7 +125,10 @@ export function TimeChart(p: ChartProps) {
         ref={ref}
         onPointerMove={onMove}
         onPointerLeave={() => setHover(null)}
-        onClick={() => hover != null && useStore.getState().setTime(hover)}
+        onClick={(e) => {
+          const at = timeAt(e);
+          if (at != null) useStore.getState().setTime(at);
+        }}
         style={{ cursor: "crosshair" }}
       >
         {geo && (

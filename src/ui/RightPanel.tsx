@@ -11,6 +11,7 @@ import { compass, fmtLatLon } from "../lib/geo";
 import { getSims } from "../sim/registry";
 import type { DroneState } from "../sim/drones";
 import { opsAt, type UnitState } from "../sim/ops";
+import { ForecastCard, FrontSpeedCard, LandcoverCard } from "./SpreadCards";
 
 const LAYERS: { id: LayerId; key: TKey; prov: Prov; sw: string; opacity?: boolean }[] = [
   { id: "terrain", key: "l_terrain", prov: "external", sw: "linear-gradient(135deg,#c9b48f,#7d6a4f)" },
@@ -27,6 +28,9 @@ const LAYERS: { id: LayerId; key: TKey; prov: Prov; sw: string; opacity?: boolea
   { id: "smoke", key: "l_smoke", prov: "sim", sw: "radial-gradient(circle at 40% 60%,#dee2e6,#868e96)", opacity: true },
   { id: "wind", key: "l_wind", prov: "real", sw: "linear-gradient(135deg,#d0ebff,#74c0fc)" },
   { id: "ops", key: "l_ops", prov: "sim", sw: "linear-gradient(135deg,#e03131 0 45%,#1c7ed6 55%)" },
+  { id: "forecast", key: "l_forecast", prov: "model", sw: "linear-gradient(90deg,#d6f2ff,#74c0fc,#4c6ef5,#5f3dc4)", opacity: true },
+  { id: "ros", key: "l_ros", prov: "derived", sw: "linear-gradient(90deg,#ffe066,#ff6b6b,#ae3ec9)", opacity: true },
+  { id: "landcover", key: "l_landcover", prov: "external", sw: "linear-gradient(90deg,#006400 0 33%,#ffbb22 33% 66%,#ffff4c 66%)", opacity: true },
   { id: "labels", key: "l_labels", prov: "external", sw: "linear-gradient(135deg,#f8f9fa,#ced4da)" },
 ];
 
@@ -35,13 +39,14 @@ function LayersCard() {
   const hasS2 = useStore((s) => !!s.bundle?.meta.imagery);
   const hasSeverity = useStore((s) => s.bundle?.meta.method.b_channel === "dnbr");
   const live = useStore((s) => !!s.bundle?.meta.live);
+  const hasLc = useStore((s) => !!s.bundle?.landcover);
   const t = useT();
   return (
     <div className="card">
       <h3>
         <Icon name="layers" /> {t("layers")}
       </h3>
-      {LAYERS.filter((l) => (hasS2 || !l.id.startsWith("s2")) && (hasSeverity || l.id !== "severity")).map((l) => {
+      {LAYERS.filter((l) => (hasS2 || !l.id.startsWith("s2")) && (hasSeverity || l.id !== "severity") && (hasLc || l.id !== "landcover")).map((l) => {
         const st = layers[l.id];
         return (
           <div key={l.id} className={`layer ${st.on ? "" : "off"}`}>
@@ -188,7 +193,7 @@ function FireNowCard() {
     { icon: "gauge", label: t("f_growth"), value: `+${fmt.area(growth)}`, prov: "derived" },
     { icon: "sat", label: t("f_detections"), value: fmt.num(i1 - i0), hint: "375 m pixels", prov: "real" },
     { icon: "radio", label: t("f_frp"), value: lp ? `${fmt.num(lp.frp)} MW` : "—", hint: lp ? `${lp.sat} · ${fmt.time(lp.t)}` : undefined, prov: "real" },
-    { icon: "route", label: t("f_spread"), value: day && day.advance_km ? fmt.dist(day.advance_km) : "—", hint: day?.bearing != null ? `toward ${compass(day.bearing)} · ${day.date}` : "per day", prov: "derived" },
+    { icon: "route", label: t("f_spread"), value: day && day.advance_km ? fmt.dist(day.advance_km) : "—", hint: day?.bearing != null ? `toward ${compass(day.bearing)} · ${fmt.dayShort(day.t_end - 3600)}` : "per day", prov: "derived" },
   ];
   return (
     <div className="card">
@@ -419,7 +424,7 @@ function HotspotsCard() {
             <span>
               <span className="t1">{h.id}</span>
               <span className="t2">
-                {t(h.status as TKey)} · {h.pixels} px · BT₄ {Math.round(h.bt4)} K
+                {t(h.status as TKey)} · {h.pixels} px · BT₄ {Math.round(h.bt4)} K
               </span>
             </span>
             <span className="r">
@@ -663,7 +668,10 @@ export function RightPanel() {
         <>
           <LayersCard />
           <FireNowCard />
+          <ForecastCard />
+          <FrontSpeedCard />
           <WeatherCard />
+          <LandcoverCard />
           <OverviewCard />
           <SourcesCard />
         </>

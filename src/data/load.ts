@@ -72,6 +72,27 @@ async function loadArrival(url: string, meta: IncidentMeta): Promise<Arrival> {
   return { width: w, height: h, t, severity: sev, sorted, cellHa };
 }
 
+/** Decode an 8-bit grayscale PNG (land-cover class codes) to one byte per pixel. */
+async function loadGray(url: string, w: number, h: number): Promise<Uint8Array | null> {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    const bmp = await createImageBitmap(await r.blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+    if (bmp.width !== w || bmp.height !== h) return null;
+    const cv = document.createElement("canvas");
+    cv.width = w;
+    cv.height = h;
+    const ctx = cv.getContext("2d", { willReadFrequently: true })!;
+    ctx.drawImage(bmp, 0, 0);
+    const px = ctx.getImageData(0, 0, w, h).data;
+    const out = new Uint8Array(w * h);
+    for (let i = 0; i < out.length; i++) out[i] = px[i * 4];
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 export async function loadIncident(id: string, onProgress?: (p: number) => void, version?: string): Promise<IncidentBundle> {
   const base = `${DATA}${id}/`;
   // live packages are rebuilt in place: version every file so a browser never mixes two builds
@@ -92,5 +113,6 @@ export async function loadIncident(id: string, onProgress?: (p: number) => void,
     tick(loadArrival(base + "arrival.png" + q, meta)),
     tick(json<Perimeters>(base + "perimeters.json" + q)),
   ]);
-  return { meta, detections, tracks: hot.tracks, weather, arrival, perimeters, base, version: q };
+  const landcover = meta.landcover ? await loadGray(base + "landcover.png" + q, meta.grid.width, meta.grid.height) : null;
+  return { meta, detections, tracks: hot.tracks, weather, arrival, perimeters, landcover, base, version: q };
 }

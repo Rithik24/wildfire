@@ -16,6 +16,7 @@ export function Timeline() {
   const speed = useStore((s) => s.speed);
   const mode = useStore((s) => s.mode);
   const lang = useStore((s) => s.lang);
+  const fc = useStore((s) => s.forecast);
   const fmt = useFmt();
   const t = useT();
   const [t0, t1] = timeRange(b);
@@ -150,6 +151,15 @@ export function Timeline() {
             v > 0 ? (
               <rect key={i} x={`${(i / hist.length) * 100}%`} y={50 - 9 * v} width={`${100 / hist.length}%`} height={9 * v} fill="var(--accent)" opacity={0.28} />
             ) : null,
+          )}
+          {fc && (
+            <g className="tl-forecast">
+              <title>
+                Spread forecast {fmt.dateTime(fc.issue)} → +{fc.horizonH} h
+              </title>
+              <rect x={`${f(fc.issue)}%`} y={14} width={`${Math.max(0.3, Math.min(100, f(fc.issue + fc.horizonH * 3600)) - f(fc.issue))}%`} height={18} fill="var(--chip-model)" opacity={0.22} rx={3} />
+              <line x1={`${f(fc.issue)}%`} x2={`${f(fc.issue)}%`} y1={12} y2={34} stroke="var(--chip-model)" strokeWidth={2} />
+            </g>
           )}
           <line x1="0" x2="100%" y1={23} y2={23} stroke="var(--line-2)" strokeWidth={3} strokeLinecap="round" />
           <line x1="0" x2={`${f(time)}%`} y1={23} y2={23} stroke="var(--accent)" strokeWidth={3} strokeLinecap="round" />
