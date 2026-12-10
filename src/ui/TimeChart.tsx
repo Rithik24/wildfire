@@ -25,6 +25,14 @@ export interface ChartProps {
   csvName: string;
   /** dashed continuation after the cursor (the "future" of the series) */
   dimFuture?: boolean;
+  /** shaded time spans (e.g. critical fire weather) */
+  bands?: { a: number; b: number; color: string; label: string }[];
+  /** dashed reference level */
+  threshold?: { v: number; label: string; color: string };
+  /** fixed top of the value axis */
+  max?: number;
+  /** switch between related charts from the header */
+  tabs?: { options: { id: string; label: string }[]; value: string; onChange: (id: string) => void };
 }
 
 const PAD = { l: 34, r: 8, t: 6, b: 18 };
@@ -46,7 +54,7 @@ export function TimeChart(p: ChartProps) {
     let max = 0;
     for (const v of p.series.v) if (v > max) max = v;
     for (const m of p.markers ?? []) if (m.v > max) max = m.v;
-    max = niceMax(max || 1);
+    max = p.max ?? niceMax(max || 1);
     const x = (tt: number) => PAD.l + ((tt - t0) / (t1 - t0)) * iw;
     const y = (v: number) => PAD.t + ih - (v / max) * ih;
     let line = "";
@@ -103,7 +111,17 @@ export function TimeChart(p: ChartProps) {
   return (
     <div className="chart">
       <div className="chart-h">
-        <b>{p.title}</b>
+        {p.tabs ? (
+          <span className="seg chart-tabs" role="tablist">
+            {p.tabs.options.map((o) => (
+              <button key={o.id} role="tab" aria-selected={p.tabs!.value === o.id} className={p.tabs!.value === o.id ? "on" : ""} onClick={() => p.tabs!.onChange(o.id)}>
+                {o.label}
+              </button>
+            ))}
+          </span>
+        ) : (
+          <b>{p.title}</b>
+        )}
         <span className="u">({p.unit})</span>
         <Chip p={p.prov} />
         <Dropdown className="menu-btn" align="right" button={<Icon name="more" size={14} />}>
@@ -144,6 +162,21 @@ export function TimeChart(p: ChartProps) {
                 .map(([a, b], i) => (
                   <rect key={i} x={geo.x(a)} y={PAD.t} width={Math.max(0, geo.x(b) - geo.x(a))} height={geo.ih} fill="var(--night)" />
                 ))}
+              {(p.bands ?? [])
+                .filter((bd) => bd.b > p.domain[0] && bd.a < p.domain[1])
+                .map((bd, i) => (
+                  <rect key={`b${i}`} x={geo.x(bd.a)} y={PAD.t} width={Math.max(1.5, geo.x(bd.b) - geo.x(bd.a))} height={geo.ih} fill={bd.color} opacity={0.22}>
+                    <title>{bd.label}</title>
+                  </rect>
+                ))}
+              {p.threshold && (
+                <g>
+                  <line x1={PAD.l} x2={PAD.l + geo.iw} y1={geo.y(p.threshold.v)} y2={geo.y(p.threshold.v)} stroke={p.threshold.color} strokeDasharray="4 3" strokeWidth={1.2} />
+                  <text x={PAD.l + geo.iw - 2} y={geo.y(p.threshold.v) - 3} textAnchor="end" fontSize="9" fill={p.threshold.color}>
+                    {p.threshold.label}
+                  </text>
+                </g>
+              )}
             </g>
             {[0, 0.5, 1].map((f) => (
               <g key={f}>

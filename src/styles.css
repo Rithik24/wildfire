@@ -2063,3 +2063,29 @@ a {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------- fire weather ---------- */
+.crit-badge {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: #fff0f3;
+  color: #a61e4d;
+  font-size: 12px;
+  font-weight: 650;
+}
+[data-theme="dark"] .crit-badge {
+  background: #3b1424;
+  color: #faa2c1;
+}
+.chart-tabs {
+  padding: 1px;
+}
+.chart-tabs button {
+  padding: 2px 7px;
+  font-size: 11.5px;
+  font-weight: 650;
+}

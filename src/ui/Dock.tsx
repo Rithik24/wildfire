@@ -7,7 +7,7 @@ import { TimeChart, type Series } from "./TimeChart";
 import { Icon } from "./icons";
 import { Chip } from "./common";
 import { eventColor, eventsForMode, type UiEvent } from "./events";
-import { activeHotspots, frontGeometry, rateSeries } from "../data/analytics";
+import { activeHotspots, fireWeather, frontGeometry, rateSeries } from "../data/analytics";
 import { nightIntervals } from "../lib/sun";
 import { getSims } from "../sim/registry";
 import { opsAt } from "../sim/ops";
@@ -55,6 +55,8 @@ function Charts() {
   const qt = useStore((s) => Math.floor(s.time / 900) * 900);
   const imperial = units === "imperial";
   const conv = (ha: number) => (imperial ? ha / 0.404686 : ha);
+  const [third, setThird] = useState<"frp" | "ffwi">("frp");
+  const fw = useMemo(() => fireWeather(b), [b]);
 
   const incident = useMemo(() => {
     const area: Series = { t: b.meta.hourly.t, v: b.meta.hourly.area_ha.map(conv) };
@@ -73,7 +75,40 @@ function Charts() {
       <div className="charts">
         <TimeChart title={t("c_area")} unit={fmt.areaUnit} prov="derived" series={incident.area} domain={domain} nights={nights} markers={incident.markers} csvName={`${b.meta.id}-burned-area.csv`} dimFuture fmt={(v) => `${fmt.num(v)} ${fmt.areaUnit}`} />
         <TimeChart title={t("c_rate")} unit={`${fmt.areaUnit}/h`} prov="derived" kind="line" series={incident.rate} domain={domain} nights={nights} csvName={`${b.meta.id}-expansion-rate.csv`} dimFuture fmt={(v) => `${fmt.num(v)} ${fmt.areaUnit}/h`} />
-        <TimeChart title={t("c_frp")} unit="MW · VIIRS" prov="real" kind="bars" color="#e03131" series={incident.frp} domain={domain} nights={nights} csvName={`${b.meta.id}-frp-per-pass.csv`} dimFuture fmt={(v) => `${fmt.num(v)} MW`} />
+        {third === "ffwi" && fw ? (
+          <TimeChart
+            title={t("c_ffwi")}
+            unit="0–100"
+            prov="derived"
+            kind="line"
+            color="#c2255c"
+            series={{ t: fw.t, v: fw.ffwi }}
+            domain={domain}
+            nights={nights}
+            max={100}
+            threshold={{ v: 50, label: t("ffwi_critical"), color: "#c92a2a" }}
+            bands={fw.critical.map(([a, z, rh, w]) => ({ a, b: z, color: "#e03131", label: `${t("crit_wx")}: RH ${Math.round(rh)}%, ${fmt.speed(w)}` }))}
+            csvName={`${b.meta.id}-fosberg-ffwi.csv`}
+            dimFuture
+            fmt={(v) => fmt.num(v)}
+            tabs={{ options: [{ id: "frp", label: t("c_frp_short") }, { id: "ffwi", label: t("c_ffwi_short") }], value: third, onChange: (v) => setThird(v as "frp" | "ffwi") }}
+          />
+        ) : (
+          <TimeChart
+            title={t("c_frp")}
+            unit="MW · VIIRS"
+            prov="real"
+            kind="bars"
+            color="#e03131"
+            series={incident.frp}
+            domain={domain}
+            nights={nights}
+            csvName={`${b.meta.id}-frp-per-pass.csv`}
+            dimFuture
+            fmt={(v) => `${fmt.num(v)} MW`}
+            tabs={fw ? { options: [{ id: "frp", label: t("c_frp_short") }, { id: "ffwi", label: t("c_ffwi_short") }], value: third, onChange: (v) => setThird(v as "frp" | "ffwi") } : undefined}
+          />
+        )}
       </div>
     );
   }

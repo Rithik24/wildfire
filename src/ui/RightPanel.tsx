@@ -6,7 +6,8 @@ import { Chip } from "./common";
 import { compactNum } from "./TimeChart";
 import { Icon, type IconName } from "./icons";
 import type { Prov } from "../data/types";
-import { activeHotspots, areaAt, detectionRange, frontAreaAt, lastPass, weatherAt } from "../data/analytics";
+import { activeHotspots, areaAt, detectionRange, fireWeather, fireWeatherAt, frontAreaAt, lastPass, weatherAt } from "../data/analytics";
+import { ffwiClass } from "../model/fireWeather";
 import { compass, fmtLatLon } from "../lib/geo";
 import { getSims } from "../sim/registry";
 import type { DroneState } from "../sim/drones";
@@ -222,6 +223,10 @@ function WeatherCard() {
   const t = useT();
   const w = weatherAt(b, time);
   const st = b.weather?.station;
+  const fwNow = fireWeatherAt(b, time);
+  const fw = fireWeather(b);
+  const cls = fwNow ? ffwiClass(fwNow.ffwi) : null;
+  const isForecast = b.weather?.forecast_from != null && time >= b.weather.forecast_from;
   return (
     <div className="card">
       <h3>
@@ -264,19 +269,49 @@ function WeatherCard() {
             <div className="val" style={{ color: w.rh != null && w.rh < 15 ? "var(--accent-2)" : undefined }}>
               {w.rh != null ? `${Math.round(w.rh)}%` : "—"}
             </div>
-            <div className="hint">{w.rh != null && w.rh < 15 ? "critically dry" : ""}</div>
+            <div className="hint">{w.rh != null && w.rh < 15 ? t("w_crit_dry") : ""}</div>
           </div>
+          <div className="tile" title="Fosberg Fire Weather Index: fuel moisture and wind combined, 0 to 100; 50 and above is critical">
+            <div className="lbl">
+              <Icon name="flame" size={13} /> FFWI
+            </div>
+            <div className="val" style={{ color: cls?.color }}>
+              {fwNow ? Math.round(fwNow.ffwi) : "—"}
+            </div>
+            <div className="hint">{cls ? t(("ffwi_" + (cls.label === "Critical" ? "critical_l" : cls.label.toLowerCase())) as TKey) : ""}</div>
+          </div>
+          <div className="tile" title="Equilibrium moisture content of fine dead fuels (Simard 1968): what 1-hour fuels dry to at this temperature and humidity">
+            <div className="lbl">
+              <Icon name="drop" size={13} /> {t("w_fuel_moist")}
+            </div>
+            <div className="val" style={{ color: fwNow && fwNow.emc < 6 ? "var(--accent-2)" : undefined }}>{fwNow ? `${fmt.num(fwNow.emc, 1)}%` : "—"}</div>
+            <div className="hint">{t("w_fine_dead")}</div>
+          </div>
+          {fwNow?.critical && (
+            <div className="crit-badge" role="status">
+              <Icon name="alert" size={13} /> {t("crit_wx_now")}
+            </div>
+          )}
           <div className="tile" style={{ gridColumn: "span 2" }}>
             <div className="lbl">
               <Icon name="pin" size={13} /> {t("w_station")}
             </div>
             <div className="hint" style={{ marginTop: 3 }}>
               {st?.id} · {st ? `${st.lat.toFixed(2)}, ${st.lon.toFixed(2)}` : ""} · {fmt.time(w.t)}
+              {isForecast ? ` · ${t("w_forecast_hour")}` : ""}
             </div>
           </div>
         </div>
       ) : (
         <p className="note">{t("w_none")}</p>
+      )}
+      {fw && (
+        <p className="note" data-fw-corr={fw.growthCorr?.rho.toFixed(2) ?? ""}>
+          {fw.criticalHours > 0 ? `${t("crit_hours")}: ${fw.criticalHours} h. ` : `${t("crit_none")} `}
+          {fw.growthCorr && fw.growthCorr.n >= 4
+            ? `${t("ffwi_corr")} ρ = ${fw.growthCorr.rho.toFixed(2)} (${fw.growthCorr.n} ${t("days")}).`
+            : ""}
+        </p>
       )}
     </div>
   );

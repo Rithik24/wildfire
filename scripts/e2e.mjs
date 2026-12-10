@@ -255,6 +255,20 @@ await check("front-speed arrows and land cover", async () => {
   return ros === "visible" && feats > 0 && rows >= 2 && lc === "visible";
 });
 
+await check("fire weather: FFWI chart, fuel moisture, growth correlation", async () => {
+  await page.locator(".chart-tabs button", { hasText: "Fire weather" }).click();
+  await page.waitForTimeout(300);
+  const chart = page.locator(".chart", { has: page.locator(".chart-tabs") });
+  const line = await chart.locator("svg path").count();
+  const thr = await chart.locator('line[stroke="#c92a2a"]').count();
+  const tiles = await page.locator(".card .tile .lbl", { hasText: "FFWI" }).count();
+  const fuel = await page.locator(".card .tile .lbl", { hasText: "Fuel moisture" }).count();
+  const corr = await page.locator("[data-fw-corr]").count();
+  await page.locator(".chart-tabs button", { hasText: "Fire power" }).click();
+  const back = await page.locator(".chart-tabs button.on", { hasText: "Fire power" }).count();
+  return line >= 1 && thr === 1 && tiles === 1 && fuel === 1 && corr === 1 && back === 1;
+});
+
 await check("drone mode: select, camera palettes, zoom, full view, follow", async () => {
   await page.click(".modes button:has-text('Drones')");
   await page.click(".right .row >> nth=2");
@@ -388,6 +402,19 @@ await check("picker: archive search, world map pins, live tab", async () => {
   }
   await page.keyboard.press("Escape");
   return pins === total && filtered >= 1 && filtered < total && liveOk;
+});
+
+await check("critical fire weather shows as key events and chart bands", async () => {
+  await page.click(".tb-incident");
+  await page.click(".inc-card:has-text('Smokehouse')");
+  await ready();
+  await page.waitForTimeout(800);
+  const ev = await page.locator(".events-list", { hasText: "Critical fire weather" }).count();
+  await page.locator(".chart-tabs button", { hasText: "Fire weather" }).click();
+  await page.waitForTimeout(300);
+  const bands = await page.locator(".chart rect title", { hasText: "Critical fire weather" }).count();
+  await page.locator(".chart-tabs button", { hasText: "Fire power" }).click();
+  return ev >= 1 && bands >= 1;
 });
 
 await check("live fire opens on 'now' with model weather and no severity layer", async () => {

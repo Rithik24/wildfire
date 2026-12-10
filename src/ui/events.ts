@@ -3,6 +3,7 @@ import type { Mode } from "../store";
 import type { Lang } from "../i18n";
 import type { LngLat } from "../lib/geo";
 import { getSims } from "../sim/registry";
+import { fireWeather } from "../data/analytics";
 
 export interface UiEvent {
   t: number;
@@ -28,6 +29,7 @@ const L = {
     hs_new: (id: string) => `${id} detected`,
     hs_up: (id: string) => `${id} intensifying`,
     drop: (u: string) => `${u} drop`,
+    crit: "Critical fire weather",
   },
   pt: {
     detection: "Primeira detecção por satélite",
@@ -42,6 +44,7 @@ const L = {
     hs_new: (id: string) => `${id} detectado`,
     hs_up: (id: string) => `${id} intensificando`,
     drop: (u: string) => `Lançamento ${u}`,
+    crit: "Tempo crítico de incêndio",
   },
   es: {
     detection: "Primera detección satelital",
@@ -56,6 +59,7 @@ const L = {
     hs_new: (id: string) => `${id} detectado`,
     hs_up: (id: string) => `${id} se intensifica`,
     drop: (u: string) => `Descarga ${u}`,
+    crit: "Tiempo crítico de incendio",
   },
 };
 
@@ -81,6 +85,10 @@ export function eventsForMode(b: IncidentBundle, mode: Mode, lang: Lang): UiEven
     for (const n of b.weather?.notes ?? []) {
       if (n.kind !== "fire") continue;
       out.push({ t: n.t, kind: "weather", title: tr.metar_fire, detail: n.metar, prov: "real", major: false });
+    }
+    for (const [a, z, rh, w] of fireWeather(b)?.critical ?? []) {
+      const hrs = Math.round((z - a) / 3600);
+      out.push({ t: a, kind: "critical_wx", title: tr.crit, detail: `${hrs} h · RH ${Math.round(rh)}% · wind/gusts ${Math.round(w)} km/h`, prov: b.weather?.prov ?? "real", major: hrs >= 3 });
     }
     if (!out.some((e) => e.kind === "weather")) {
       const n = b.weather?.notes.find((x) => x.kind === "fu");
@@ -136,6 +144,8 @@ export function eventColor(kind: string): string {
       return "#1c7ed6";
     case "weather":
       return "#0b7285";
+    case "critical_wx":
+      return "#c2255c";
     case "hs_new":
       return "#f76707";
     case "hs_up":

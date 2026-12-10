@@ -4,6 +4,7 @@
 import type { HotspotTrack, IncidentBundle, Pass, WeatherHour } from "./types";
 import type { LngLat } from "../lib/geo";
 import { lerp, lerpLL } from "../lib/geo";
+import { emc, ffwi, isCritical } from "../model/fireWeather";
 
 export const FRONT_WINDOW_S = 12 * 3600;
 
@@ -286,4 +287,101 @@ export function freshestNear(b: IncidentBundle, p: LngLat, T: number, radiusM: n
   if (m.size > 2000) m.clear();
   m.set(key, out);
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fire weather: Fosberg index, fuel moisture and critical periods from the hourly weather.
+
+export interface FireWeather {
+  t: number[];
+  ffwi: number[];
+  emc: number[];
+  /** merged runs of critical hours: [start, end, min RH %, max wind or gust km/h] */
+  critical: [number, number, number, number][];
+  criticalHours: number;
+  /** Spearman correlation of daily peak FFWI with daily growth, and the number of days */
+  growthCorr: { rho: number; n: number } | null;
+}
+
+const fwCache = new WeakMap<IncidentBundle, FireWeather | null>();
+
+function ranks(a: number[]): number[] {
+  const idx = a.map((v, i) => [v, i] as const).sort((x, y) => x[0] - y[0]);
+  const r = new Array<number>(a.length);
+  for (let i = 0; i < idx.length; ) {
+    let j = i;
+    while (j + 1 < idx.length && idx[j + 1][0] === idx[i][0]) j++;
+    for (let k = i; k <= j; k++) r[idx[k][1]] = (i + j) / 2;
+    i = j + 1;
+  }
+  return r;
+}
+
+function pearson(x: number[], y: number[]): number {
+  const n = x.length;
+  const mx = x.reduce((s, v) => s + v, 0) / n;
+  const my = y.reduce((s, v) => s + v, 0) / n;
+  let sxy = 0, sxx = 0, syy = 0;
+  for (let i = 0; i < n; i++) {
+    sxy += (x[i] - mx) * (y[i] - my);
+    sxx += (x[i] - mx) ** 2;
+    syy += (y[i] - my) ** 2;
+  }
+  return sxx && syy ? sxy / Math.sqrt(sxx * syy) : 0;
+}
+
+export function fireWeather(b: IncidentBundle): FireWeather | null {
+  if (fwCache.has(b)) return fwCache.get(b)!;
+  const h = (b.weather?.hourly ?? []).filter((x) => x.temp != null && x.rh != null && x.wspd != null);
+  if (h.length < 6) {
+    fwCache.set(b, null);
+    return null;
+  }
+  const t = h.map((x) => x.t);
+  const ffwiV = h.map((x) => ffwi(x.temp!, x.rh!, x.wspd!));
+  const emcV = h.map((x) => emc(x.temp!, x.rh!));
+  const critical: [number, number, number, number][] = [];
+  let hours = 0;
+  for (let i = 0; i < h.length; i++) {
+    const x = h[i];
+    if (!isCritical(x.rh, x.wspd, x.gust)) continue;
+    hours++;
+    const wind = Math.max(x.wspd ?? 0, x.gust ?? 0);
+    const last = critical[critical.length - 1];
+    if (last && x.t - last[1] <= 2 * 3600) {
+      last[1] = x.t + 3600;
+      last[2] = Math.min(last[2], x.rh!);
+      last[3] = Math.max(last[3], wind);
+    } else critical.push([x.t, x.t + 3600, x.rh!, wind]);
+  }
+  // daily peak index vs daily growth (local days from the pipeline's daily stats)
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const d of b.meta.days) {
+    let peak = -1;
+    for (let i = 0; i < t.length; i++) if (t[i] > d.t_end - 86400 && t[i] <= d.t_end) peak = Math.max(peak, ffwiV[i]);
+    if (peak >= 0) {
+      xs.push(peak);
+      ys.push(d.growth_ha);
+    }
+  }
+  const out: FireWeather = {
+    t,
+    ffwi: ffwiV,
+    emc: emcV,
+    critical,
+    criticalHours: hours,
+    growthCorr: xs.length >= 4 ? { rho: pearson(ranks(xs), ranks(ys)), n: xs.length } : null,
+  };
+  fwCache.set(b, out);
+  return out;
+}
+
+export function fireWeatherAt(b: IncidentBundle, t: number): { ffwi: number; emc: number; critical: boolean } | null {
+  const fw = fireWeather(b);
+  if (!fw) return null;
+  const i = upperBound(fw.t, t) - 1;
+  const j = i < 0 ? 0 : i;
+  if (Math.abs(fw.t[j] - t) > 3 * 3600) return null;
+  return { ffwi: fw.ffwi[j], emc: fw.emc[j], critical: fw.critical.some(([a, z]) => t >= a && t < z) };
 }
