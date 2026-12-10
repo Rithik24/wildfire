@@ -124,7 +124,7 @@ export function TimeChart(p: ChartProps) {
         )}
         <span className="u">({p.unit})</span>
         <Chip p={p.prov} />
-        <Dropdown className="menu-btn" align="right" button={<Icon name="more" size={14} />}>
+        <Dropdown className="menu-btn" align="right" label={`${p.title}: ${t("chart_options")}`} button={<Icon name="more" size={14} />}>
           {(close) => (
             <button
               className="mi"

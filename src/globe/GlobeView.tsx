@@ -476,9 +476,9 @@ function Globe() {
   const days = data ? Math.round((data.frames[data.frames.length - 1].t1 - data.frames[0].t0) / 86400) : 8;
 
   return (
-    <div className={`globe ${fading ? "fading" : ""}`} role="dialog" aria-label={t("g_title")}>
+    <div className={`globe ${fading ? "fading" : ""}`} role="dialog" aria-modal="true" aria-label={t("g_title")}>
       <div className="globe-map" ref={el} />
-      <header className="globe-top">
+      <div className="globe-top">
         <div className="brand">
           <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
             <path d="M3 26 L12 10 L17 18 L21 13 L29 26 Z" fill="#ff922b" />
@@ -492,7 +492,7 @@ function Globe() {
           {hasBundle ? <Icon name="x" size={14} /> : <Icon name="flame" size={14} />}
           <span>{hasBundle ? t("g_back") : t("g_explore")}</span>
         </button>
-      </header>
+      </div>
 
       <aside className={`globe-panel ${panelOpen ? "" : "collapsed"}`} aria-label={t("g_title")}>
         <button className="gp-handle" onClick={() => setPanelOpen((o) => !o)} aria-expanded={panelOpen} aria-label={t("g_title")} />

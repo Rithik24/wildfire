@@ -702,8 +702,12 @@ function statusColor(s: string): string {
 export function RightPanel() {
   const mode = useStore((s) => s.mode);
   const open = useStore((s) => s.sheetOpen);
+  const t = useT();
   return (
-    <aside className={`right ${open ? "open" : ""}`} aria-label="Details">
+    <aside className={`right ${open ? "open" : ""}`} aria-labelledby="right-h">
+      <h2 className="sr-only" id="right-h">
+        {t("details")}
+      </h2>
       {mode === "incident" && (
         <>
           <LayersCard />

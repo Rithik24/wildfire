@@ -21,7 +21,7 @@ export function Chip({ p, title }: { p: Prov; title?: string }) {
 }
 
 /** Closes when clicking outside or pressing Escape. */
-export function Dropdown({ button, children, align = "left", className = "tb-btn" }: { button: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right"; className?: string }) {
+export function Dropdown({ button, children, align = "left", className = "tb-btn", label }: { button: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right"; className?: string; label?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -39,7 +39,7 @@ export function Dropdown({ button, children, align = "left", className = "tb-btn
   }, [open]);
   return (
     <div ref={ref} style={{ position: "relative" }}>
-      <button className={className} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button className={className} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((o) => !o)}>
         {button}
       </button>
       {open && (

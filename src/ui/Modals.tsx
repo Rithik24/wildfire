@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useStore } from "../store";
 import { locale, useT, type Lang } from "../i18n";
 import { useFmt } from "../lib/format";
@@ -10,14 +10,29 @@ import { CompareFires } from "./CompareFires";
 import { RecordDialog } from "./ExportMenu";
 
 function Modal({ children, onClose, wide, width }: { children: React.ReactNode; onClose: () => void; wide?: boolean; width?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const id = useId();
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);
+  // the dialog is named by its heading; focus moves into it and back out on close
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const h = el.querySelector("h2");
+    if (h) {
+      h.id ||= id;
+      el.setAttribute("aria-labelledby", h.id);
+    }
+    const prev = document.activeElement as HTMLElement | null;
+    el.focus({ preventScroll: true });
+    return () => prev?.focus?.({ preventScroll: true });
+  }, [id]);
   return (
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" style={width ? { width: `min(${width}px, 100%)` } : wide ? { width: "min(1000px, 100%)" } : undefined}>
+      <div className="modal" role="dialog" aria-modal="true" tabIndex={-1} ref={ref} style={width ? { width: `min(${width}px, 100%)` } : wide ? { width: "min(1000px, 100%)" } : undefined}>
         <button className="icon-btn x" onClick={onClose} aria-label="Close">
           <Icon name="x" size={16} />
         </button>
@@ -131,19 +146,19 @@ function AboutModal({ onClose }: { onClose: () => void }) {
         <b>Exploratory analysis and training tool.</b> It is not an operational fire-spread prediction or incident-management system, and the drones, aircraft and crews are a simulated rehearsal on top of the real fire.
       </p>
 
-      <h4>1 · When it burned: VIIRS active fire</h4>
+      <h3 className="mh3">1 · When it burned: VIIRS active fire</h3>
       <p>
         Fire pixels come from the NOAA Enterprise Fire product (EFIRE v1r3, VIIRS I-band, 375 m) for the three VIIRS satellites S-NPP, NOAA-20 and NOAA-21, read straight from NOAA's
         open archive on AWS. For each overpass window the pipeline range-reads each granule's footprint, keeps those over the fire and extracts every fire pixel with its time,
         fire radiative power (FRP) and 4 µm brightness temperature. Static thermal anomalies (persistent-anomaly flag) are removed. Up to six overpasses a day look at the fire.
       </p>
-      <h4>2 · Where it burned: Sentinel-2 burn scar</h4>
+      <h3 className="mh3">2 · Where it burned: Sentinel-2 burn scar</h3>
       <p>
         Pre- and post-fire Sentinel-2 L2A composites are built per pixel from the clearest scenes (scene classification mask), and the burn scar is the change in Normalized Burn
         Ratio, dNBR = NBR<sub>pre</sub> − NBR<sub>post</sub> (NBR from bands 8 and 12). A pixel is burned where dNBR ≥ 0.1 (USGS low-severity threshold) within 1.5 km of VIIRS fire;
         wetlands in the dry season brown everywhere, so the Pantanal uses dNBR ≥ 0.27 and post-fire NBR ≤ 0. Where Sentinel-2 had no clear view the VIIRS footprint is kept.
       </p>
-      <h4>3 · Arrival time</h4>
+      <h3 className="mh3">3 · Arrival time</h3>
       <p>
         Each VIIRS pixel paints its 375 m footprint on a 40–100 m grid; after every overpass the burned area is the morphological closing of everything seen so far. Cells that
         appear at overpass <i>k</i> get a time between the previous look and <i>k</i>, in proportion to their distance from the previous burned area (constant front speed between
@@ -201,12 +216,12 @@ function AboutModal({ onClose }: { onClose: () => void }) {
           </tbody>
         </table>
       )}
-      <h4>4 · Hot spots</h4>
+      <h3 className="mh3">4 · Hot spots</h3>
       <p>
         The fire pixels of each overpass are grouped into clusters (1.2 km linking), and clusters are linked to the nearest cluster within 4 km seen in the previous 36 h. A track
         is <i>new</i> for 6 h, <i>intensifying</i> when its FRP rises by 25%, <i>cooling</i> 14 h after its last sighting and drops off after 30 h.
       </p>
-      <h4>5 · Weather</h4>
+      <h3 className="mh3">5 · Weather</h3>
       <p>
         Hourly wind, gusts, temperature and humidity (from dew point) come from the nearest airport in NOAA's Integrated Surface Database. METAR remarks that mention the fire or
         smoke (FU) appear as events. Smoke on the map drifts with the observed wind. Live fires use Open-Meteo model weather instead.
@@ -216,7 +231,7 @@ function AboutModal({ onClose }: { onClose: () => void }) {
         scale; 50 and above is critical. Hours with relative humidity at or below 15% and wind of 20 mph or gusts of 35 mph are marked as critical fire weather. The daily peak
         index is rank-correlated (Spearman) with the day's growth to show how far the weather explains the runs.
       </p>
-      <h4>6 · Spread forecast</h4>
+      <h3 className="mh3">6 · Spread forecast</h3>
       <p>
         From any moment the forecast grows the fire forward with a minimum-travel-time search (Finney 2002) on the arrival-time grid: a time-dependent Dijkstra search over 16
         neighbours, where each burning cell spreads as a Huygens ellipse (Anderson 1983) whose head points along the vector sum of the Rothermel wind and slope factors. The rate
@@ -230,7 +245,7 @@ function AboutModal({ onClose }: { onClose: () => void }) {
         observed rate. Over 158 24-hour forecasts on the ten archive fires the model averages 0.26 against 0.22 for the buffer. It knows nothing of spotting, suppression, rain
         or terrain-steered winds: treat it as a research model, not an operational prediction.
       </p>
-      <h4>7 · Smoke and carbon</h4>
+      <h3 className="mh3">7 · Smoke and carbon</h3>
       <p>
         The smoke column top is estimated from each pass's total fire radiative power with Sofiev et al. (2012): <i>H</i> = 0.24 <i>H</i><sub>ABL</sub> + 170 m × (FRP / 1
         MW)<sup>0.35</sup> × exp(−0.6 <i>N</i>²<sub>FT</sub> / <i>N</i>₀²). By day the boundary-layer depth <i>H</i><sub>ABL</sub> is taken at the lifting condensation level,
@@ -241,13 +256,13 @@ function AboutModal({ onClose }: { onClose: () => void }) {
         Fuel burned is the fire radiative energy, the FRP of every overpass integrated through time, times 0.368 kg per MJ (Wooster et al. 2005); CO₂ is 1.6 kg per kg of fuel
         (Andreae 2019). Polar orbiters sample the fire's daily cycle only a few times a day and miss small or cool fires, so read these as order-of-magnitude estimates.
       </p>
-      <h4>8 · Simulated response</h4>
+      <h3 className="mh3">8 · Simulated response</h3>
       <p>
         Drones are tasked at every overpass to the strongest tracked hot spots and orbit them; their camera renders the real arrival-time and severity grids as a thermal image
         (temperatures are illustrative). Aircraft fly drop cycles from the real air base to the most active hot spots in daylight; crews and dozers build line from the heel of the
         fire. Containment follows reported values where they exist (interpolated between them) and is otherwise simulated. None of this is a record of the real response.
       </p>
-      <h4>Sources &amp; licences</h4>
+      <h3 className="mh3">Sources &amp; licences</h3>
       <ul>
         <li>NOAA JPSS VIIRS Enterprise Active Fire (EFIRE), NOAA Open Data Dissemination on AWS: public domain.</li>
         <li>Copernicus Sentinel-2 L2A (contains modified Copernicus Sentinel data), Cloud-Optimized GeoTIFFs by Element 84 on AWS.</li>
@@ -385,7 +400,7 @@ function LiveModal({ onClose }: { onClose: () => void }) {
         <Icon name="download" size={14} /> {t("live_fetch")}
       </button>
       {msg && <p className="note">{msg}</p>}
-      <h4>{t("live_events")}</h4>
+      <h3 className="mh3">{t("live_events")}</h3>
       {events == null && <p className="muted">Loading…</p>}
       {events && events.length === 0 && <p className="muted">{t("live_none")}</p>}
       <div className="list" style={{ maxHeight: 260, overflowY: "auto" }}>

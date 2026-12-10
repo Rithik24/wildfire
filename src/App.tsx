@@ -127,6 +127,7 @@ export function App() {
   const error = useStore((s) => s.error);
   const toast = useStore((s) => s.toast);
   const theme = useStore((s) => s.theme);
+  const globe = useStore((s) => s.globe);
   const lang = useStore((s) => s.lang);
   const t = useT();
   usePlayback();
@@ -177,16 +178,19 @@ export function App() {
 
   return (
     <div className="app">
-      <TopBar />
-      {bundle && (
-        <div className="main">
-          <div className="left">
-            <MapView />
-            <Dock />
-          </div>
-          <RightPanel />
-        </div>
-      )}
+      {/* the replay sits under the Earth view; keep focus and screen readers out of it while the globe is up */}
+      <div className="replay" inert={globe}>
+        <TopBar />
+        {bundle && (
+          <main className="main">
+            <div className="left">
+              <MapView />
+              <Dock />
+            </div>
+            <RightPanel />
+          </main>
+        )}
+      </div>
       <GlobeView />
       {(loading != null || (!bundle && !error)) && (
         <div className="loading" aria-live="polite">

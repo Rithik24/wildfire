@@ -31,7 +31,7 @@ export function TopBar() {
 
   return (
     <header className="topbar">
-      <div className="brand">
+      <h1 className="brand">
         <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
           <defs>
             <linearGradient id="lg" x1="0" y1="1" x2="0" y2="0">
@@ -44,7 +44,7 @@ export function TopBar() {
         </svg>
         <span className="name">Emberline</span>
         <span className="tag">{t("app_tag")}</span>
-      </div>
+      </h1>
       <span className="tb-sep" />
       {hasWorld && (
         <button className="tb-btn tb-earth" onClick={() => set({ globe: true, follow: null, playing: false })} title={t("g_title")} data-action="globe">

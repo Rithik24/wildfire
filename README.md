@@ -126,6 +126,7 @@ Click a fire to see its numbers and a NASA FIRMS link. For an incident, the glob
   - Save a captioned PNG of the map.
   - Record a timelapse of the fire straight from the 3D map as a video.
 - English, Português and Español; metric or imperial units; local time or UTC; light or dark theme. Works on phones.
+- Accessible: keyboard shortcuts for everything on the timeline, labelled controls and dialogs, WCAG AA text contrast in both themes. An axe-core audit reports no violations.
 
 Keyboard: `Space` play/pause · `←`/`→` one hour (`Shift`: one day) · `[`/`]` key events · `,`/`.` passes · `1`/`2`/`3` modes · `F` forecast · `D` 3D · `R` reset view · `G` Earth view · `?` all shortcuts · `Esc` close.
 
@@ -249,6 +250,7 @@ npm run smoke                    # opens every incident in Chromium, walks the 3
 npm run e2e                      # drives every control (41 checks): timeline, keyboard, layers, menus, camera,
                                  # spread forecast and hindcast, fire weather, compare fires, exports and video,
                                  # share links, languages, tour, incident picker, Earth view, live fires, mobile
+npm i --no-save axe-core && npm run a11y   # axe-core audit of every mode, theme, dialog and the Earth view
 node scripts/hindcast.mjs        # re-scores the spread model on every archive fire
 ```
 

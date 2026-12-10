@@ -288,7 +288,9 @@ export function CompareFires({ onClose }: { onClose: () => void }) {
         <table className="cf-table">
           <thead>
             <tr>
-              <th className="pin" aria-label={t("cf_pin")} />
+              <th className="pin">
+                <span className="sr-only">{t("cf_pin")}</span>
+              </th>
               {th("name", t("cf_fire"), false)}
               {th("start", t("cf_started"))}
               {th("area", t("cf_final"))}
