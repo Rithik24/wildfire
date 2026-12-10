@@ -129,6 +129,8 @@ interface State {
   hover: Hover | null;
   toast: string | null;
   panel: "about" | "live" | "incidents" | null;
+  /** the Earth view: every fire on the planet over the scan window */
+  globe: boolean;
   tour: number | null;
   sheetOpen: boolean;
   camera: CameraRequest | null;
@@ -184,6 +186,7 @@ export const useStore = create<State>((set, get) => ({
   hover: null,
   toast: null,
   panel: null,
+  globe: false,
   tour: null,
   sheetOpen: false,
   camera: null,

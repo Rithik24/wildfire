@@ -431,6 +431,44 @@ await check("live fire opens on 'now' with model weather and no severity layer",
   return s.incidentId.startsWith("live-") && Math.abs(s.time - end) < 3600 && sev === 0 && tag === 1;
 });
 
+await check("Earth: globe of every fire, replay, selection, fly-in to a replay and back", async () => {
+  await page.goto(base, { waitUntil: "domcontentloaded" });
+  const world = await page.waitForFunction(() => window.__store && window.__store.getState().index.length > 0, null, { timeout: 60000 }).then(() => st(() => window.__store.getState().worldPath));
+  if (!world) return true; // build without the global scan: a bare visit opens the flagship replay
+  await page.waitForFunction(() => window.__globe && window.__globe.getLayer("fire-core") && window.__globe.getGlobalState().frame > 0, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__globe.queryRenderedFeatures({ layers: ["fire-core"] }).length > 100, null, { timeout: 60000 });
+  await page.screenshot({ path: `${out}/globe.png` });
+  const f0 = await st(() => window.__globe.getGlobalState().frame);
+  const kpi = await page.locator(".gp-kpi .val").first().textContent();
+  const regions = await page.locator(".gp-reg").count();
+  await page.click(".gp-item[data-complex='0']");
+  await page.waitForSelector(".globe-sel[data-sel='complex']");
+  await page.click("[data-action='globe-play']");
+  await page.waitForTimeout(1200);
+  const f1 = await st(() => window.__globe.getGlobalState().frame);
+  await page.click("[data-action='globe-play']");
+  await page.keyboard.press("Escape");
+  const card = await page.locator(".globe-sel").count();
+  // open a replay from the globe: a live fire when the build has one, else an archive chip
+  const live = await page.locator(".gp-item .dot.live").count();
+  if (live) await page.locator(".gp-item:has(.dot.live)").first().click();
+  else await page.locator(".gp-chip", { hasText: "Park" }).click();
+  await page.waitForSelector(".globe-sel[data-sel='incident']");
+  await page.click("[data-action='globe-open']");
+  await page.waitForFunction(() => !document.querySelector(".globe") && window.__store.getState().bundle && window.__map?.getLayer("fire"), null, { timeout: 90000 });
+  const opened = await st(() => window.__store.getState().incidentId);
+  // back out to the Earth from the top bar, then Escape returns to the replay
+  await page.click("[data-action='globe']");
+  await page.waitForSelector(".globe");
+  await page.waitForTimeout(800);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector(".globe"), null, { timeout: 5000 });
+  const view = await page.waitForFunction(() => !location.search.includes("view=globe"), null, { timeout: 3000 }).then(() => false, () => true);
+  const ok = /\d/.test(kpi ?? "") && regions === 6 && f1 !== f0 && card === 0 && !!opened && (live ? opened.startsWith("live-") : opened === "park-2024") && !view;
+  if (!ok) throw new Error(JSON.stringify({ kpi, regions, f0, f1, card, opened, live, view }));
+  return true;
+});
+
 // mobile
 const m = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 m.on("pageerror", (e) => errors.push(`mobile pageerror: ${e.message}`));
@@ -448,6 +486,22 @@ await check("mobile: everything fits, drawer opens", async () => {
   await m.screenshot({ path: `${out}/mobile-drawer.png` });
   if (offscreen.length) throw new Error(`off-screen: ${offscreen.join(", ")}`);
   return !overflow && open === 1;
+});
+
+await check("mobile: Earth view fits, panel is a bottom sheet", async () => {
+  const world = await m.evaluate(() => window.__store.getState().worldPath);
+  if (!world) return true;
+  await m.click("[data-action='globe']");
+  await m.waitForFunction(() => window.__globe && window.__globe.getLayer("fire-core"), null, { timeout: 60000 });
+  await m.waitForTimeout(2500);
+  const overflow = await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  const r = await m.evaluate(() => {
+    const p = document.querySelector(".globe-panel").getBoundingClientRect();
+    const pl = document.querySelector(".globe-player").getBoundingClientRect();
+    return { panelBottom: p.bottom, panelTop: p.top, playerBottom: pl.bottom, playerRight: pl.right, h: innerHeight, w: innerWidth };
+  });
+  await m.screenshot({ path: `${out}/mobile-globe.png` });
+  return !overflow && Math.abs(r.panelBottom - r.h) < 2 && r.playerBottom <= r.panelTop + 1 && r.playerRight <= r.w;
 });
 
 console.log(results.join("\n"));

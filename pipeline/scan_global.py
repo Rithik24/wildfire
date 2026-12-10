@@ -8,7 +8,9 @@ and recent activity.
 
 Outputs (in --out, default public/data/live):
   world.json      all fire pixels of the last 48 h binned to 0.25°, and every
-                  complex with its stats (the app's world view)
+                  complex with its stats and nearest named place (the picker's map)
+  world_week.json one 0.25° layer per 3 h of the scan window, oldest first, with
+                  totals per step (the globe's replay of the planet's fires)
   <raw>/live/pixels.npz, complexes.json   inputs for pipeline/live.py
 
     python -m pipeline.scan_global --days 4
@@ -200,6 +202,43 @@ def world_layer(px, t_end, hours=48, deg=0.25):
             for k, c, f in zip(u, cnt, fsum)]
 
 
+def world_week(px, t_end, days, deg=0.25, step_h=3):
+    """Frames of step_h hours ending at t_end, oldest first (3 h steps cost little more than daily
+    ones: most cells burn in one or two overpasses a day). Each frame's bins are a flat integer
+    list [i, j, pixels, frp_MW, ...] with lon = (i + 0.5) * deg - 180, lat = (j + 0.5) * deg - 90."""
+    frames = []
+    n = max(1, int(round(days * 24 / step_h)))
+    for k in range(n, 0, -1):
+        a, b = t_end.timestamp() - k * step_h * 3600, t_end.timestamp() - (k - 1) * step_h * 3600
+        sel = (px["t"] > a) & (px["t"] <= b)
+        lon, lat, frp = px["lon"][sel], px["lat"][sel], px["frp"][sel]
+        flat = []
+        if len(lon):
+            i = np.clip(np.floor((lon + 180) / deg).astype(int), 0, int(360 / deg) - 1)
+            j = np.clip(np.floor((lat + 90) / deg).astype(int), 0, int(180 / deg) - 1)
+            key = i * 10000 + j
+            u, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
+            fsum = np.bincount(inv, weights=frp)
+            for kk, c, f in zip(u.tolist(), cnt.tolist(), fsum.tolist()):
+                flat += [kk // 10000, kk % 10000, c, int(round(f))]
+        frames.append({"t0": int(a), "t1": int(b), "pixels": int(sel.sum()), "frp": int(round(float(frp.sum()))) if len(frp) else 0,
+                       "night": int((px["day"][sel] == 0).sum()) if len(frp) else 0, "bins": flat})
+    return {"updated": t_end.strftime("%Y-%m-%dT%H:%MZ"), "bin_deg": deg, "step_h": step_h, "frames": frames}
+
+
+def name_complexes(cx, raw, k=300):
+    """Nearest notable place for the top complexes (Natural Earth gazetteer, cached in raw)."""
+    try:
+        from .live import Gazetteer
+        gaz = Gazetteer(raw)
+    except Exception as exc:  # gazetteer download failed: the globe falls back to coordinates
+        print(f"no gazetteer: {exc}", file=sys.stderr)
+        return
+    for c in cx[:k]:
+        p = gaz.near(*c["center"])
+        c["place"] = {"name": p["name"], "adm1": p["adm1"], "country": p["country"], "km": p["km"]}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=float, default=4)
@@ -217,14 +256,18 @@ def main():
     np.savez_compressed(os.path.join(raw, "pixels.npz"), comp=comp, **px)
     with open(os.path.join(raw, "complexes.json"), "w") as f:
         json.dump({"t_end": t_end.isoformat(), "days": a.days, "complexes": cx}, f)
+    name_complexes(cx, a.raw)
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, "world.json"), "w") as f:
         json.dump({
             "updated": t_end.strftime("%Y-%m-%dT%H:%MZ"), "window_h": 48, "bin_deg": 0.25,
             "pixels_48h": int((px["t"] > t_end.timestamp() - 48 * 3600).sum()) if len(px["t"]) else 0,
             "bins": world_layer(px, t_end) if len(px["t"]) else [],
-            "complexes": [{k: c[k] for k in ("center", "bbox", "pixels", "area_km2_est", "frp_max", "recent_24h", "first", "last")} for c in cx[:300]],
+            "complexes_total": len(cx),
+            "complexes": [{k: c[k] for k in ("center", "bbox", "pixels", "area_km2_est", "frp_max", "frp_sum", "recent_24h", "first", "last", "place") if k in c} for c in cx[:300]],
         }, f, separators=(",", ":"))
+    with open(os.path.join(a.out, "world_week.json"), "w") as f:
+        json.dump(world_week(px, t_end, a.days) if len(px["t"]) else {"updated": t_end.strftime("%Y-%m-%dT%H:%MZ"), "bin_deg": 0.25, "frames": []}, f, separators=(",", ":"))
     print(f"{len(cx)} complexes ≥40 pixels; top: " + "; ".join(f"{c['center']} {c['area_km2_est']} km²" for c in cx[:8]), file=sys.stderr)
 
 

@@ -221,7 +221,30 @@ export interface WorldFires {
   pixels_48h: number;
   /** [lon, lat, pixels, frp MW] per bin */
   bins: [number, number, number, number][];
-  complexes: { center: [number, number]; bbox: number[]; pixels: number; area_km2_est: number; frp_max: number; recent_24h: number; first: number; last: number }[];
+  /** every complex of ≥ 40 pixels in the scan (complexes lists the top 300) */
+  complexes_total?: number;
+  complexes: WorldComplex[];
+}
+
+export interface WorldComplex {
+  center: [number, number];
+  bbox: [number, number, number, number];
+  pixels: number;
+  area_km2_est: number;
+  frp_max: number;
+  frp_sum?: number;
+  recent_24h: number;
+  first: number;
+  last: number;
+  /** nearest notable place (Natural Earth gazetteer) */
+  place?: { name: string; adm1: string; country: string; km: number };
+}
+
+/** One 0.25° layer per 24 h of the global scan, oldest first. */
+export interface WorldWeek {
+  updated: string;
+  bin_deg: number;
+  frames: { t0: number; t1: number; pixels: number; frp: number; night: number; bins: number[] }[];
 }
 
 export interface IncidentBundle {

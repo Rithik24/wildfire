@@ -133,3 +133,27 @@ def test_worldcover_tiles_and_overview():
     assert overview_level(150) == 1
     assert overview_level(160) == 2  # 80 m
     assert overview_level(30) is None  # full 10 m
+
+
+def test_world_week_frames_cover_the_window():
+    import datetime as dt
+    from pipeline.scan_global import world_week
+
+    t_end = dt.datetime(2026, 1, 10, 12, 0, tzinfo=dt.timezone.utc)
+    te = t_end.timestamp()
+    # two pixels in the same 0.25° cell 1 h before the end, one 30 h before, one outside the window
+    px = {
+        "t": np.array([te - 3600, te - 3500, te - 30 * 3600, te - 9 * 86400]),
+        "lon": np.array([10.01, 10.02, -60.3, 0.0], np.float32),
+        "lat": np.array([5.01, 5.02, -10.1, 0.0], np.float32),
+        "frp": np.array([10.0, 20.0, 5.0, 1.0], np.float32),
+        "day": np.array([1, 0, 1, 1], np.int8),
+    }
+    w = world_week(px, t_end, 2, step_h=3)
+    assert w["step_h"] == 3 and len(w["frames"]) == 16
+    assert w["frames"][-1]["t1"] == int(te) and w["frames"][0]["t0"] == int(te - 2 * 86400)
+    last = w["frames"][-1]
+    assert last["pixels"] == 2 and last["night"] == 1 and last["frp"] == 30
+    i, j, n, f = last["bins"]
+    assert (i + 0.5) * 0.25 - 180 == 10.125 and (j + 0.5) * 0.25 - 90 == 5.125 and n == 2 and f == 30
+    assert sum(fr["pixels"] for fr in w["frames"]) == 3  # the pixel 9 days back is outside

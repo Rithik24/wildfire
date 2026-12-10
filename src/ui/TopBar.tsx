@@ -11,6 +11,7 @@ export function TopBar() {
   const mode = useStore((s) => s.mode);
   const lang = useStore((s) => s.lang);
   const liveCount = useStore((s) => s.index.filter((i) => i.live).length);
+  const hasWorld = useStore((s) => !!s.worldPath);
   const st = useStore(
     useShallow((s) => ({ view3d: s.view3d, exaggeration: s.exaggeration, units: s.units, tz: s.tz, theme: s.theme, compare: s.compare, layers: s.layers, sheetOpen: s.sheetOpen })),
   );
@@ -45,6 +46,12 @@ export function TopBar() {
         <span className="tag">{t("app_tag")}</span>
       </div>
       <span className="tb-sep" />
+      {hasWorld && (
+        <button className="tb-btn tb-earth" onClick={() => set({ globe: true, follow: null, playing: false })} title={t("g_title")} data-action="globe">
+          <Icon name="globe" size={15} />
+          <span className="lbl">{t("g_earth")}</span>
+        </button>
+      )}
       <button className="tb-incident" onClick={() => set({ panel: "incidents", pickerTab: b.meta.live ? "live" : "archive" })} title={t("incidents")}>
         {b.meta.live && <span className="live-tag">LIVE</span>}
         <Icon name="flame" size={14} className="mobile-only" />

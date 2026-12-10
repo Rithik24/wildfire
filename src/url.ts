@@ -19,6 +19,7 @@ export interface UrlState {
   off?: LayerId[];
   cam?: { center: [number, number]; zoom: number; pitch: number; bearing: number };
   tour?: boolean;
+  globe?: boolean;
 }
 
 export function readUrl(): UrlState {
@@ -56,6 +57,7 @@ export function readUrl(): UrlState {
     if (p.length === 5 && p.every(Number.isFinite)) out.cam = { center: [p[0], p[1]], zoom: p[2], pitch: p[3], bearing: p[4] };
   }
   if (q.has("tour")) out.tour = true;
+  if (q.get("view") === "globe") out.globe = true;
   return out;
 }
 
@@ -91,8 +93,13 @@ export function shareUrl(): string {
 /** Keep the address bar in sync (without the camera, to avoid churn) so reload keeps the place. */
 export function syncUrl() {
   const s = useStore.getState();
-  if (!s.incidentId) return;
   const q = new URLSearchParams(location.search);
+  if (s.globe) q.set("view", "globe");
+  else q.delete("view");
+  if (!s.incidentId) {
+    history.replaceState(null, "", `${location.pathname}${q.size ? "?" + q.toString() : ""}`);
+    return;
+  }
   q.set("incident", s.incidentId);
   q.set("t", new Date(Math.round(s.time / 60) * 60 * 1000).toISOString().slice(0, 16) + "Z");
   if (s.mode !== "incident") q.set("mode", s.mode);

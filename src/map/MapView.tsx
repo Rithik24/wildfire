@@ -568,7 +568,7 @@ export function MapView() {
     }
 
     const loop = () => {
-      frame();
+      if (!useStore.getState().globe) frame(); // idle behind the Earth view
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);

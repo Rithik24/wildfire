@@ -12,6 +12,7 @@ import { selectIncident } from "./app-actions";
 import { readUrl, syncUrl } from "./url";
 import { passesWithFire } from "./data/analytics";
 import { runForecast, useSpreadModel } from "./model/actions";
+import { GlobeView } from "./globe/GlobeView";
 
 function usePlayback() {
   useEffect(() => {
@@ -43,7 +44,7 @@ function useKeyboard() {
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
       const s = useStore.getState();
       const b = s.bundle;
-      if (!b) return;
+      if (!b || s.globe) return; // the globe has its own keys
       const [t0, t1] = timeRange(b);
       const modes: Mode[] = ["incident", "drones", "resources"];
       switch (e.key) {
@@ -121,9 +122,13 @@ export function App() {
     });
     loadIndex()
       .then(({ incidents: idx, world, updated }) => {
-        useStore.getState().set({ index: idx, worldPath: world, liveUpdated: updated });
-        // a shared link wins; otherwise open the flagship replay (live fires are one click away)
-        const id = url.incident && idx.some((i) => i.id === url.incident) ? url.incident : idx.find((i) => i.id === "park-2024")?.id ?? idx[0]?.id;
+        // a bare visit opens on the Earth (every fire on the planet this week) when the global
+        // scan is in the build; a shared link opens its incident
+        const known = url.incident && idx.some((i) => i.id === url.incident);
+        const globe = !!world && (url.globe || (!known && !url.tour));
+        useStore.getState().set({ index: idx, worldPath: world, liveUpdated: updated, globe });
+        if (globe && !known) return;
+        const id = known ? url.incident : idx.find((i) => i.id === "park-2024")?.id ?? idx[0]?.id;
         if (id) return selectIncident(id, url).then(() => url.tour && useStore.getState().set({ tour: 0 }));
       })
       .catch((e) => useStore.getState().set({ error: String(e) }));
@@ -133,7 +138,7 @@ export function App() {
   useEffect(() => {
     let tm: ReturnType<typeof setTimeout> | undefined;
     return useStore.subscribe((s, p) => {
-      if (s.time === p.time && s.mode === p.mode && s.incidentId === p.incidentId && s.lang === p.lang) return;
+      if (s.time === p.time && s.mode === p.mode && s.incidentId === p.incidentId && s.lang === p.lang && s.globe === p.globe) return;
       clearTimeout(tm);
       tm = setTimeout(syncUrl, 400);
     });
@@ -155,6 +160,7 @@ export function App() {
           <RightPanel />
         </div>
       )}
+      <GlobeView />
       {(loading != null || (!bundle && !error)) && (
         <div className="loading" aria-live="polite">
           <div className="box">

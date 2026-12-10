@@ -8,6 +8,7 @@ import type {
   Perimeters,
   Weather,
   WorldFires,
+  WorldWeek,
 } from "./types";
 
 const DATA = "data/";
@@ -25,6 +26,10 @@ export async function loadIndex(): Promise<IncidentIndex> {
 
 export async function loadWorld(path: string): Promise<WorldFires> {
   return json<WorldFires>(`${DATA}${path}?v=${Math.floor(Date.now() / 600000)}`);
+}
+
+export async function loadWeek(worldPath: string): Promise<WorldWeek> {
+  return json<WorldWeek>(`${DATA}${worldPath.replace(/world\.json$/, "world_week.json")}?v=${Math.floor(Date.now() / 600000)}`);
 }
 
 export async function loadLand(): Promise<{ rings: [number, number][][] }> {
