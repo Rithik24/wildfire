@@ -20,6 +20,19 @@ export interface UrlState {
   cam?: { center: [number, number]; zoom: number; pitch: number; bearing: number };
   tour?: boolean;
   globe?: boolean;
+  /** a spread forecast to re-run on open: issue time and horizon (h) */
+  fc?: { issue: number; h: number };
+}
+
+const iso = (t: number) => new Date(Math.round(t / 60) * 60 * 1000).toISOString().slice(0, 16) + "Z";
+
+function parseTime(v: string): number {
+  return /^\d+$/.test(v) ? Number(v) : Date.parse(v) / 1000;
+}
+
+function forecastParam(): string | null {
+  const f = useStore.getState().forecast;
+  return f && f.status !== "error" ? `${iso(f.issue)},${f.horizonH}` : null;
 }
 
 export function readUrl(): UrlState {
@@ -56,6 +69,13 @@ export function readUrl(): UrlState {
     const p = cam.split(",").map(Number);
     if (p.length === 5 && p.every(Number.isFinite)) out.cam = { center: [p[0], p[1]], zoom: p[2], pitch: p[3], bearing: p[4] };
   }
+  const fc = q.get("fc");
+  if (fc) {
+    const [a, h] = fc.split(",");
+    const issue = parseTime(a);
+    const hv = Number(h ?? 24);
+    if (Number.isFinite(issue) && [6, 12, 24].includes(hv)) out.fc = { issue, h: hv };
+  }
   if (q.has("tour")) out.tour = true;
   if (q.get("view") === "globe") out.globe = true;
   return out;
@@ -82,6 +102,8 @@ export function shareUrl(): string {
   }
   if (on.length) q.set("on", on.join(","));
   if (off.length) q.set("off", off.join(","));
+  const fc = forecastParam();
+  if (fc) q.set("fc", fc);
   const map = (window as unknown as { __map?: maplibregl.Map }).__map;
   if (map) {
     const c = map.getCenter();
@@ -106,6 +128,9 @@ export function syncUrl() {
   else q.delete("mode");
   if (s.lang !== "en") q.set("lang", s.lang);
   else q.delete("lang");
+  const fc = forecastParam();
+  if (fc) q.set("fc", fc);
+  else q.delete("fc");
   q.delete("cam");
   q.delete("tour");
   history.replaceState(null, "", `${location.pathname}?${q.toString()}`);

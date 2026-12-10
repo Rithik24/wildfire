@@ -128,7 +128,9 @@ interface State {
 
   hover: Hover | null;
   toast: string | null;
-  panel: "about" | "live" | "incidents" | "fires" | null;
+  panel: "about" | "live" | "incidents" | "fires" | "record" | "keys" | null;
+  /** timelapse recording progress 0..1, null when not recording */
+  recording: number | null;
   /** the Earth view: every fire on the planet over the scan window */
   globe: boolean;
   tour: number | null;
@@ -186,6 +188,7 @@ export const useStore = create<State>((set, get) => ({
   hover: null,
   toast: null,
   panel: null,
+  recording: null,
   globe: false,
   tour: null,
   sheetOpen: false,

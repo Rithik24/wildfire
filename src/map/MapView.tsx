@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { useStore, type LayerId } from "../store";
 import { FireCanvas } from "./fireCanvas";
 import { Scene3D, type ObjKind, type SceneFrame, type ScreenLabel } from "./scene3d";
-import { activeHotspots, cellAt, detectionRange, FRONT_WINDOW_S, gridToLngLat, windToward } from "../data/analytics";
+import { activeHotspots, cellAt, detectionRange, FRONT_WINDOW_S, gridToLngLat, plumeAt, windToward } from "../data/analytics";
 import { GridCanvas, hexRgb, ROS_STOPS } from "./overlays";
 import type { FrontSpeed } from "../model/client";
 import { daylight, sunPosition } from "../lib/sun";
@@ -546,6 +546,7 @@ export function MapView() {
         beacons,
         smoke: smokeSrc,
         smokeOpacity: L.smoke.on ? L.smoke.opacity : 0,
+        plumeTop: plumeAt(b, t)?.top ?? 0,
         windToward: wind.toward,
         windKmh: wind.kmh,
         night,

@@ -7,6 +7,7 @@ import { Chip } from "./common";
 import { selectIncident } from "../app-actions";
 import { WorldMap } from "./WorldMap";
 import { CompareFires } from "./CompareFires";
+import { RecordDialog } from "./ExportMenu";
 
 function Modal({ children, onClose, wide, width }: { children: React.ReactNode; onClose: () => void; wide?: boolean; width?: number }) {
   useEffect(() => {
@@ -32,6 +33,13 @@ export function Modals() {
   if (panel === "incidents") return <IncidentsModal onClose={close} />;
   if (panel === "about") return <AboutModal onClose={close} />;
   if (panel === "live") return <LiveModal onClose={close} />;
+  if (panel === "record")
+    return (
+      <Modal onClose={close}>
+        <RecordDialog onClose={close} />
+      </Modal>
+    );
+  if (panel === "keys") return <KeysModal onClose={close} />;
   if (panel === "fires")
     return (
       <Modal onClose={close} width={1180}>
@@ -374,6 +382,68 @@ function LiveModal({ onClose }: { onClose: () => void }) {
             </button>
           );
         })}
+      </div>
+    </Modal>
+  );
+}
+
+function KeysModal({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const groups: [string, [string[], string][]][] = [
+    [
+      t("k_replay"),
+      [
+        [["Space"], t("k_play")],
+        [["←", "→"], t("k_hour")],
+        [["Shift", "←", "→"], t("k_day")],
+        [[",", "."], t("k_pass")],
+        [["1", "2", "3"], t("k_modes")],
+        [["F"], t("k_forecast")],
+        [["D"], t("k_3d")],
+        [["R"], t("k_reset")],
+        [["G"], t("k_earth")],
+      ],
+    ],
+    [
+      t("k_globe"),
+      [
+        [["Space"], t("k_play")],
+        [["←", "→"], t("k_frame")],
+        [["Shift", "←", "→"], t("k_day")],
+        [["Esc"], t("k_back")],
+      ],
+    ],
+    [
+      t("k_general"),
+      [
+        [["?"], t("k_help")],
+        [["Esc"], t("k_close")],
+      ],
+    ],
+  ];
+  return (
+    <Modal onClose={onClose} width={1040}>
+      <h2>{t("k_title")}</h2>
+      <div className="keys">
+        {groups.map(([title, rows]) => (
+          <section key={title}>
+            <h3>{title}</h3>
+            <dl>
+              {rows.map(([ks, what]) => (
+                <div key={what + ks.join()}>
+                  <dt>
+                    {ks.map((k, i) => (
+                      <kbd key={i} className={/^[←→]$/.test(k) ? "arrow" : undefined}>
+                        {k}
+                      </kbd>
+                    ))}
+                  </dt>
+                  <dd>{what}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
       </div>
     </Modal>
   );

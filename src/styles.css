@@ -2993,3 +2993,121 @@ a {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- export & recording ---------- */
+.mi:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.rec h2 {
+  margin-bottom: 4px;
+}
+.rec-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0;
+}
+.rec-row .lbl {
+  width: 70px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.rec-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+.rec-pill {
+  position: fixed;
+  left: 50%;
+  top: 62px;
+  transform: translateX(-50%);
+  z-index: 230;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 8px 6px 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.rec-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #e03131;
+  animation: rec-blink 1s steps(2) infinite;
+}
+@keyframes rec-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.rec-bar {
+  width: 120px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.rec-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+/* keyboard shortcuts */
+.keys {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 6px 28px;
+  margin-top: 10px;
+}
+.keys h3 {
+  margin: 10px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.keys dl {
+  margin: 0;
+}
+.keys dl > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line);
+}
+.keys dt {
+  display: flex;
+  gap: 4px;
+  flex: 0 0 122px;
+}
+.keys dd {
+  margin: 0;
+  color: var(--text-2);
+}
+kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 2px 6px;
+  border: 1px solid var(--line-2);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--card);
+  color: var(--text);
+  font: 600 11.5px/1.3 var(--mono);
+  text-align: center;
+}
+kbd.arrow {
+  font: 600 14px/1.1 var(--font);
+}

@@ -387,6 +387,7 @@ function Globe() {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (useStore.getState().panel) return; // a dialog is open over the globe
       if (e.key === " ") {
         e.preventDefault();
         setPlaying((p) => {

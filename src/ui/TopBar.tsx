@@ -4,7 +4,7 @@ import { useT, type Lang } from "../i18n";
 import { useFmt } from "../lib/format";
 import { Dropdown } from "./common";
 import { Icon } from "./icons";
-import { shareUrl } from "../url";
+import { ExportMenu } from "./ExportMenu";
 
 export function TopBar() {
   const b = useStore((s) => s.bundle);
@@ -180,22 +180,13 @@ export function TopBar() {
             <button className="mi" onClick={() => (set({ panel: "about" }), close())}>
               <Icon name="book" size={14} /> {t("methods")}
             </button>
+            <button className="mi hide-sm" onClick={() => (set({ panel: "keys" }), close())} data-action="keys">
+              <Icon name="info" size={14} /> {t("k_title")} <kbd style={{ marginLeft: "auto" }}>?</kbd>
+            </button>
           </>
         )}
       </Dropdown>
-      <button
-        className="tb-btn"
-        onClick={() => {
-          const url = shareUrl();
-          navigator.clipboard?.writeText(url).then(
-            () => useStore.getState().showToast(t("link_copied")),
-            () => useStore.getState().showToast(url),
-          );
-        }}
-      >
-        <Icon name="share" size={15} />
-        <span className="lbl">{t("share")}</span>
-      </button>
+      <ExportMenu />
       <div className="tb-right">
         <select
           className="speed hide-sm"

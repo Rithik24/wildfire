@@ -32,6 +32,8 @@ export interface Fmt {
   volume: (gal: number) => string;
   volumeUnit: string;
   alt: (m: number) => string;
+  /** metric tonnes, scaled to t / kt / Mt */
+  mass: (kg: number) => string;
 }
 
 export function makeFmt(lang: Lang, tzMode: "local" | "utc", incidentTz: string, units: "metric" | "imperial"): Fmt {
@@ -70,6 +72,10 @@ export function makeFmt(lang: Lang, tzMode: "local" | "utc", incidentTz: string,
     volume: (gal) => (imperial ? `${nf0.format(gal)} gal` : `${nf0.format(gal * 3.785)} L`),
     volumeUnit: imperial ? "gal" : "L",
     alt: (m) => (imperial ? `${nf0.format(m * 3.281)} ft` : `${nf0.format(m)} m`),
+    mass: (kg) => {
+      const t = kg / 1000;
+      return t >= 1e6 ? `${nf(2).format(t / 1e6)} Mt` : t >= 1e4 ? `${nf0.format(t / 1e3)} kt` : t >= 1e3 ? `${nf(1).format(t / 1e3)} kt` : `${nf0.format(t)} t`;
+    },
   };
 }
 

@@ -5,6 +5,8 @@ import type { HotspotTrack, IncidentBundle, Pass, WeatherHour } from "./types";
 import type { LngLat } from "../lib/geo";
 import { lerp, lerpLL } from "../lib/geo";
 import { emc, ffwi, isCritical } from "../model/fireWeather";
+import { plume, type Plume } from "../lib/plume";
+import { daylight } from "../lib/sun";
 
 export const FRONT_WINDOW_S = 12 * 3600;
 
@@ -43,6 +45,59 @@ export function lastPass(b: IncidentBundle, t: number, withFire = true): Pass | 
     if (!withFire || p.n > 0) best = p;
   }
   return best;
+}
+
+/**
+ * Modelled smoke column for the most recent satellite pass with fire, within 12 h.
+ * Sofiev et al. (2012) from the pass's total FRP, with the boundary layer estimated
+ * from the hour's temperature and humidity and the time of day at the fire.
+ */
+export function plumeAt(b: IncidentBundle, t: number): (Plume & { frp: number; pass: Pass }) | null {
+  const p = lastPass(b, t);
+  if (!p || t - p.t > 12 * 3600 || !(p.frp > 0)) return null;
+  const [lon, lat] = b.meta.center;
+  const w = weatherAt(b, p.t);
+  const r = plume(p.frp, daylight(p.t, lon, lat), w?.temp ?? null, w?.rh ?? null);
+  return { ...r, frp: p.frp, pass: p };
+}
+
+/** kg of dry biomass consumed per MJ of fire radiative energy (Wooster et al. 2005). */
+export const FRE_KG_PER_MJ = 0.368;
+/** kg CO2 per kg dry matter burned, a cross-biome middle value (Andreae 2019: 1.53–1.66). */
+export const CO2_KG_PER_KG = 1.6;
+
+const freCache = new WeakMap<IncidentBundle, Float64Array>();
+
+/**
+ * Fire radiative energy released up to `t` (MJ): the FRP of every overpass,
+ * including the ones that saw no fire, integrated trapezoidally through time.
+ * Gaps longer than 12 h between passes count for 12 h at most.
+ */
+export function fireEnergy(b: IncidentBundle, t: number): number {
+  const ps = b.meta.passes;
+  if (!ps.length) return 0;
+  let c = freCache.get(b);
+  if (!c) {
+    c = new Float64Array(ps.length);
+    for (let i = 1; i < ps.length; i++) {
+      const dt = Math.min(12 * 3600, ps[i].t - ps[i - 1].t);
+      c[i] = c[i - 1] + ((ps[i - 1].frp + ps[i].frp) / 2) * dt;
+    }
+    freCache.set(b, c);
+  }
+  if (t <= ps[0].t) return 0;
+  let lo = 0;
+  let hi = ps.length - 1;
+  if (t >= ps[hi].t) return c[hi];
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (ps[mid].t <= t) lo = mid;
+    else hi = mid;
+  }
+  const span = ps[hi].t - ps[lo].t;
+  const dt = Math.min(12 * 3600, span);
+  const u = span > 0 ? (t - ps[lo].t) / span : 0;
+  return c[lo] + dt * (ps[lo].frp * u + ((ps[hi].frp - ps[lo].frp) * u * u) / 2);
 }
 
 export function passesWithFire(b: IncidentBundle): Pass[] {

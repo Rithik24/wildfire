@@ -40,6 +40,7 @@ export interface SceneFrame {
   beacons: Beacon[];
   smoke: SmokeSource[];
   smokeOpacity: number;
+  plumeTop: number; // modelled smoke column top, m above ground
   windToward: number; // deg
   windKmh: number;
   night: number;
@@ -369,6 +370,7 @@ export class Scene3D implements CustomLayerInterface {
     const wy = Math.cos(wa);
     const drift = 4 + f.windKmh * 0.9; // m/s-ish visual drift
     const life = 1500; // s of simulated plume
+    const plumeTop = f.plumeTop > 0 ? f.plumeTop : 1500;
     const n = SMOKE_PER_SOURCE;
     const sources = f.smoke.slice(0, MAX_SOURCES);
     let k = 0;
@@ -384,7 +386,8 @@ export class Scene3D implements CustomLayerInterface {
         }
         const ph = hash(si * 1000 + j);
         const age = ((f.time / 3 + ph * life) % life) / life; // 0..1
-        const rise = 2600 * Math.sqrt(age) * (0.5 + src.strength);
+        // rise quickly through the convective column, then level off at the modelled top
+        const rise = plumeTop * (0.7 + 0.3 * src.strength) * ((1 - Math.exp(-4.5 * age)) / (1 - Math.exp(-4.5)));
         const along = drift * age * life * 0.9;
         const spread = 60 + 1400 * age;
         const ox = (hash(j * 3.1 + si) - 0.5) * spread;

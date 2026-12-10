@@ -6,7 +6,7 @@ import { Chip } from "./common";
 import { compactNum } from "./TimeChart";
 import { Icon, type IconName } from "./icons";
 import type { Prov } from "../data/types";
-import { activeHotspots, areaAt, detectionRange, fireWeather, fireWeatherAt, frontAreaAt, lastPass, weatherAt } from "../data/analytics";
+import { activeHotspots, areaAt, CO2_KG_PER_KG, detectionRange, FRE_KG_PER_MJ, fireEnergy, fireWeather, fireWeatherAt, frontAreaAt, lastPass, plumeAt, weatherAt } from "../data/analytics";
 import { ffwiClass } from "../model/fireWeather";
 import { compass, fmtLatLon } from "../lib/geo";
 import { getSims } from "../sim/registry";
@@ -26,7 +26,7 @@ const LAYERS: { id: LayerId; key: TKey; prov: Prov; sw: string; opacity?: boolea
   { id: "perimeters", key: "l_perimeters", prov: "derived", sw: "repeating-linear-gradient(135deg,#ffe066 0 2px,transparent 2px 5px,#f76707 5px 7px,transparent 7px 10px),#3a2b22", opacity: true },
   { id: "progression", key: "l_progression", prov: "derived", sw: "linear-gradient(90deg,#ffed6f,#f03b20,#7a0177,#2d004b)", opacity: true },
   { id: "severity", key: "l_severity", prov: "derived", sw: "linear-gradient(90deg,#ffd666,#fc8d3c,#d7301f,#6e0f28)", opacity: true },
-  { id: "smoke", key: "l_smoke", prov: "sim", sw: "radial-gradient(circle at 40% 60%,#dee2e6,#868e96)", opacity: true },
+  { id: "smoke", key: "l_smoke", prov: "model", sw: "radial-gradient(circle at 40% 60%,#dee2e6,#868e96)", opacity: true },
   { id: "wind", key: "l_wind", prov: "real", sw: "linear-gradient(135deg,#d0ebff,#74c0fc)" },
   { id: "ops", key: "l_ops", prov: "sim", sw: "linear-gradient(135deg,#e03131 0 45%,#1c7ed6 55%)" },
   { id: "forecast", key: "l_forecast", prov: "model", sw: "linear-gradient(90deg,#d6f2ff,#74c0fc,#4c6ef5,#5f3dc4)", opacity: true },
@@ -188,13 +188,18 @@ function FireNowCard() {
   const [i0, i1] = detectionRange(b, time);
   const lp = lastPass(b, time);
   const day = b.meta.days.find((d) => d.t_end >= time);
-  const tiles: { icon: IconName; label: string; value: string; hint?: string; prov: Prov }[] = [
+  const pl = plumeAt(b, time);
+  const fuel = fireEnergy(b, time) * FRE_KG_PER_MJ;
+  const tiles: { icon: IconName; label: string; value: string; hint?: string; prov: Prov; title?: string }[] = [
     { icon: "flame", label: t("f_burned"), value: fmt.area(area), hint: fmt.areaSecondary(area), prov: "derived" },
     { icon: "trend", label: t("f_front"), value: fmt.area(front), hint: "last 12 h", prov: "derived" },
     { icon: "gauge", label: t("f_growth"), value: `+${fmt.area(growth)}`, prov: "derived" },
     { icon: "sat", label: t("f_detections"), value: fmt.num(i1 - i0), hint: "375 m pixels", prov: "real" },
     { icon: "radio", label: t("f_frp"), value: lp ? `${fmt.num(lp.frp)} MW` : "—", hint: lp ? `${lp.sat} · ${fmt.time(lp.t)}` : undefined, prov: "real" },
     { icon: "route", label: t("f_spread"), value: day && day.advance_km ? fmt.dist(day.advance_km) : "—", hint: day?.bearing != null ? `toward ${compass(day.bearing)} · ${fmt.dayShort(day.t_end - 3600)}` : "per day", prov: "derived" },
+    { icon: "plume", label: t("f_plume"), value: pl ? fmt.alt(Math.round(pl.top / 50) * 50) : "—", hint: pl ? t(pl.free ? "f_plume_free" : "f_plume_cap") : undefined, prov: "model", title: pl ? `Sofiev et al. (2012) from ${fmt.num(pl.frp)} MW at ${fmt.time(pl.pass.t)}; boundary layer ≈ ${fmt.alt(Math.round(pl.abl / 50) * 50)}, so the smoke ${pl.free ? "rises above it and can travel far" : "stays inside it, near the ground"}` : undefined },
+    { icon: "leaf", label: t("f_fuel"), value: fuel > 0 ? fmt.mass(fuel) : "—", hint: t("f_fuel_hint"), prov: "model", title: `∫FRP dt × ${FRE_KG_PER_MJ} kg/MJ (Wooster et al. 2005)` },
+    { icon: "cloud", label: t("f_co2"), value: fuel > 0 ? fmt.mass(fuel * CO2_KG_PER_KG) : "—", prov: "model", title: `${CO2_KG_PER_KG} kg CO₂ per kg burned (Andreae 2019)` },
   ];
   return (
     <div className="card">
@@ -203,7 +208,7 @@ function FireNowCard() {
       </h3>
       <div className="tiles">
         {tiles.map((x) => (
-          <div className="tile" key={x.label}>
+          <div className="tile" key={x.label} title={x.title}>
             <div className="lbl">
               <Icon name={x.icon} size={13} /> {x.label}
             </div>

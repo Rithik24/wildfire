@@ -13,6 +13,7 @@ import { readUrl, syncUrl } from "./url";
 import { passesWithFire } from "./data/analytics";
 import { runForecast, useSpreadModel } from "./model/actions";
 import { GlobeView } from "./globe/GlobeView";
+import { RecordingPill } from "./ui/ExportMenu";
 
 function usePlayback() {
   useEffect(() => {
@@ -43,6 +44,11 @@ function useKeyboard() {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
       const s = useStore.getState();
+      if (e.key === "?" && !e.metaKey && !e.ctrlKey) {
+        s.set({ panel: s.panel === "keys" ? null : "keys" });
+        return;
+      }
+      if (s.panel) return; // dialogs handle their own keys
       const b = s.bundle;
       if (!b || s.globe) return; // the globe has its own keys
       const [t0, t1] = timeRange(b);
@@ -83,6 +89,16 @@ function useKeyboard() {
           if (e.metaKey || e.ctrlKey || e.altKey) return;
           s.set({ playing: false, mode: "incident" });
           void runForecast();
+          break;
+        case "g":
+        case "G":
+          if (e.metaKey || e.ctrlKey || e.altKey || !s.worldPath) return;
+          s.set({ globe: true, follow: null, playing: false });
+          break;
+        case "d":
+        case "D":
+          if (e.metaKey || e.ctrlKey || e.altKey) return;
+          s.set({ view3d: !s.view3d });
           break;
         case "Escape":
           s.set({ follow: null, cameraOpen: false, panel: null, sheetOpen: false });
@@ -138,7 +154,7 @@ export function App() {
   useEffect(() => {
     let tm: ReturnType<typeof setTimeout> | undefined;
     return useStore.subscribe((s, p) => {
-      if (s.time === p.time && s.mode === p.mode && s.incidentId === p.incidentId && s.lang === p.lang && s.globe === p.globe) return;
+      if (s.time === p.time && s.mode === p.mode && s.incidentId === p.incidentId && s.lang === p.lang && s.globe === p.globe && s.forecast === p.forecast) return;
       clearTimeout(tm);
       tm = setTimeout(syncUrl, 400);
     });
@@ -181,6 +197,7 @@ export function App() {
         </div>
       )}
       <Modals />
+      <RecordingPill />
       <Tour />
       {toast && <div className="toast">{toast}</div>}
     </div>

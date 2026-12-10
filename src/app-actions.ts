@@ -2,6 +2,7 @@ import { loadIncident } from "./data/load";
 import { DEFAULT_LAYERS, useStore } from "./store";
 import type { UrlState } from "./url";
 import type { IncidentBundle } from "./data/types";
+import { runForecast } from "./model/actions";
 
 /** A moment worth opening on: the peak fire-power overpass, else 30 h after the first detection. */
 export function defaultTime(b: IncidentBundle): number {
@@ -35,6 +36,10 @@ export async function selectIncident(id: string, url?: UrlState) {
       selectedUnit: url?.unit ?? null,
     });
     useStore.getState().setTime(useStore.getState().time);
+    if (url?.fc) {
+      const [t0, t1] = [b.arrival.sorted[0], Date.parse(b.meta.end) / 1000];
+      if (url.fc.issue >= t0 && url.fc.issue <= t1) void runForecast(url.fc.issue, url.fc.h);
+    }
     if (url?.cam) {
       setTimeout(() => useStore.getState().flyTo({ ...url.cam!, duration: 0 }), 300);
     }

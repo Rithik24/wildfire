@@ -345,9 +345,124 @@ await check("chart CSV download", async () => {
   return /\.csv$/.test(d.suggestedFilename());
 });
 
+await check("exports: burned area, perimeters, forecast, detections, picture, timelapse", async () => {
+  const grab = async (action) => {
+    await page.click(".tb-btn:has-text('Share')");
+    const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.click(`[data-action='${action}']`)]);
+    const p = await dl.path();
+    return { name: dl.suggestedFilename(), body: fs.readFileSync(p) };
+  };
+  await st(() => { const s = window.__store.getState(); s.set({ mode: "incident", follow: null }); s.setTime(Date.parse("2024-07-26T22:00:00Z") / 1000); });
+  await page.waitForTimeout(400);
+  const burned = await grab("export-burned");
+  const g = JSON.parse(burned.body.toString());
+  const f0 = g.features[0];
+  const expectHa = await st(() => {
+    const b = window.__store.getState().bundle;
+    const t = window.__store.getState().time;
+    let n = 0;
+    for (const a of b.arrival.t) if (a <= t) n++;
+    return Math.round(n * b.arrival.cellHa);
+  });
+  const ringOk = f0.geometry.type === "MultiPolygon" && f0.geometry.coordinates.length >= 1 && f0.geometry.coordinates.every((p) => p.every((r) => r.length >= 4 && r[0][0] === r.at(-1)[0] && r[0][1] === r.at(-1)[1]));
+  const inBox = await page.evaluate((c) => { const [w, s, e, n] = window.__store.getState().bundle.meta.bbox; return c.every(([x, y]) => x >= w - 0.05 && x <= e + 0.05 && y >= s - 0.05 && y <= n + 0.05); }, f0.geometry.coordinates.flat(2));
+  const per = JSON.parse((await grab("export-perimeters")).body.toString());
+  const dets = (await grab("export-detections")).body.toString().trim().split("\n");
+  const nDet = await st(() => { const s = window.__store.getState(); const b = s.bundle; return b.detections.t.filter((m) => b.meta.t0_epoch + m * 60 <= s.time).length; });
+  // forecast export needs a forecast
+  await page.locator('[data-action="forecast"]').click();
+  await page.waitForFunction(() => window.__store.getState().forecast?.status === "done", null, { timeout: 60000 });
+  const fc = JSON.parse((await grab("export-forecast")).body.toString());
+  const areas = fc.features.map((f) => f.properties.area_ha);
+  const nested = areas.every((a, i) => i === 0 || a <= areas[i - 1]);
+  await st(() => window.__store.getState().set({ forecast: null }));
+  const png = await grab("export-png");
+  const isPng = png.body.subarray(1, 4).toString() === "PNG" && png.body.length > 20000;
+  // a short timelapse from near the end
+  await page.click(".tb-btn:has-text('Share')");
+  await page.click("[data-action='export-video']");
+  await page.locator(".rec .seg button", { hasText: "10 s" }).click();
+  await page.locator(".rec .seg button", { hasText: "From the cursor" }).click();
+  await st(() => { const s = window.__store.getState(); s.setTime(Date.parse(s.bundle.meta.end) / 1000 - 6 * 3600); });
+  const [vid] = await Promise.all([page.waitForEvent("download", { timeout: 90000 }), page.click("[data-action='record-start']")]);
+  const vbody = fs.readFileSync(await vid.path());
+  const isWebm = vbody.subarray(0, 4).toString("hex") === "1a45dfa3" && vbody.length > 10000;
+  const pill = await page.locator(".rec-pill").count();
+  const ok = Math.abs(f0.properties.area_ha - expectHa) <= 1 && ringOk && inBox && per.features.length > 3 && dets.length - 1 === nDet && dets[0].startsWith("time_utc") && fc.features.length >= 4 && nested && isPng && isWebm && pill === 0;
+  if (!ok) throw new Error(JSON.stringify({ area: [f0.properties.area_ha, expectHa], ringOk, inBox, per: per.features.length, dets: [dets.length - 1, nDet], fc: fc.features.length, nested, isPng, isWebm, vlen: vbody.length, pill }));
+  return true;
+});
+
+await check("fire now: modelled smoke column, fuel burned, CO2 released", async () => {
+  await st(() => { const s = window.__store.getState(); s.set({ mode: "incident", follow: null }); s.setTime(Date.parse("2024-07-26T22:00:00Z") / 1000); });
+  await page.waitForTimeout(800);
+  const tiles = await page.$$eval(".right .tile", (els) => els.map((e) => [e.querySelector(".lbl")?.textContent.trim(), e.querySelector(".val")?.textContent.trim(), e.getAttribute("title") ?? ""]));
+  const get = (k) => tiles.find(([l]) => l?.includes(k)) ?? ["", "", ""];
+  const [, plume, ptitle] = get("Plume top");
+  const [, fuel] = get("Fuel burned");
+  const [, co2] = get("CO₂ released");
+  const mass = (x) => { const m = x.match(/([\d.,]+)\s*(Mt|kt|t)\b/); return m ? Number(m[1].replace(/,/g, "")) * { t: 1, kt: 1e3, Mt: 1e6 }[m[2]] : NaN; };
+  const h = Number(plume.replace(/[^\d]/g, ""));
+  const ratio = mass(co2) / mass(fuel);
+  // more fuel has burned a day later
+  await st(() => { const s = window.__store.getState(); s.setTime(s.time + 86400); });
+  await page.waitForTimeout(800);
+  const later = mass((await page.$$eval(".right .tile", (els) => els.map((e) => [e.querySelector(".lbl")?.textContent.trim(), e.querySelector(".val")?.textContent.trim()]))).find(([l]) => l?.includes("Fuel burned"))[1]);
+  const ok = h >= 500 && h <= 12000 && /Sofiev/.test(ptitle) && mass(fuel) > 1000 && Math.abs(ratio - 1.6) < 0.1 && later > mass(fuel);
+  if (!ok) throw new Error(JSON.stringify({ plume, ptitle, fuel, co2, later }));
+  return true;
+});
+
+await check("? lists keyboard shortcuts; D toggles 3D; G opens Earth", async () => {
+  await page.keyboard.press("?");
+  await page.waitForTimeout(200);
+  const kbd = await page.locator(".modal .keys kbd").count();
+  const open = (await store()).panel === "keys";
+  // keys meant for the replay do nothing while the dialog is open
+  const t0 = (await store()).time;
+  await page.keyboard.press("ArrowRight");
+  const still = (await store()).time === t0;
+  await page.keyboard.press("Escape");
+  const closed = (await store()).panel === null;
+  const v0 = (await store()).view3d;
+  await page.keyboard.press("d");
+  const v1 = (await store()).view3d;
+  await page.keyboard.press("d");
+  const hasWorld = await st(() => !!window.__store.getState().worldPath);
+  let globe = true;
+  if (hasWorld) {
+    await page.keyboard.press("g");
+    globe = await st(() => window.__store.getState().globe);
+    await st(() => window.__store.getState().set({ globe: false }));
+    await page.waitForTimeout(300);
+  }
+  const ok = kbd > 15 && open && still && closed && v1 === !v0 && globe;
+  if (!ok) throw new Error(JSON.stringify({ kbd, open, still, closed, v0, v1, globe }));
+  return true;
+});
+
+await check("a forecast link re-runs the same forecast", async () => {
+  await st(() => { const s = window.__store.getState(); s.set({ mode: "incident" }); s.setTime(Date.parse("2024-07-25T18:00:00Z") / 1000); });
+  await page.locator('[data-action="forecast"]').click();
+  await page.waitForFunction(() => window.__store.getState().forecast?.status === "done", null, { timeout: 60000 });
+  await page.waitForTimeout(700);
+  const addr = await page.evaluate(() => location.search);
+  const f0 = await st(() => { const f = window.__store.getState().forecast; return { issue: f.issue, h: f.horizonH, n: f.result.tau.filter((x) => x <= f.horizonH).length }; });
+  const p2 = await ctx.newPage();
+  await p2.goto(`${base}${addr}`, { waitUntil: "domcontentloaded" });
+  await p2.waitForFunction(() => window.__store?.getState().forecast?.status === "done", null, { timeout: 90000 });
+  const f1 = await p2.evaluate(() => { const f = window.__store.getState().forecast; return { issue: f.issue, h: f.horizonH, n: f.result.tau.filter((x) => x <= f.horizonH).length, on: window.__store.getState().layers.forecast.on }; });
+  await p2.close();
+  await st(() => window.__store.getState().set({ forecast: null }));
+  const ok = /fc=2024-07-25T18%3A00Z%2C\d+/.test(addr) && Math.abs(f1.issue - f0.issue) < 61 && f1.h === f0.h && f1.n === f0.n && f0.n > 0 && f1.on;
+  if (!ok) throw new Error(JSON.stringify({ addr, f0, f1 }));
+  return true;
+});
+
 await check("share copies a deep link that restores the view", async () => {
   await page.click(".modes button:has-text('Drones')");
   await page.click(".tb-btn:has-text('Share')");
+  await page.click("[data-action='share-link']");
   await page.waitForTimeout(300);
   const url = await page.evaluate(() => navigator.clipboard.readText());
   const s0 = await store();
