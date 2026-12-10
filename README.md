@@ -13,7 +13,8 @@ Emberline replays real wildfires. Every flame, hot spot and burn scar on the map
 | `REAL` | measured by a satellite or weather station |
 | `DERIVED` | computed here from those measurements |
 | `REPORTED` | published by an agency or the press, with a link |
-| `EXTERNAL` | third-party map layer |
+| `EXTERNAL` | third-party map layer or model weather |
+| `MODEL` | a physical model run on the data: spread forecast, smoke plume height, fuel burned and CO₂ |
 | `SIM` | simulated rehearsal (drones, aircraft, crews) |
 
 It runs as a static site with no server, account or API key.
@@ -26,7 +27,15 @@ It runs as a static site with no server, account or API key.
 - the latest Sentinel-2 image;
 - model weather from Open-Meteo.
 
-They open at the latest satellite pass and carry a `LIVE` tag. A world map in the incident picker shows every fire burning in the last 48 h.
+They open at the latest satellite pass and carry a `LIVE` tag.
+
+**Earth view.** The app opens on a 3D globe of every fire pixel on the planet from the same scan:
+- an 8-day replay in 3-hour frames, with a fading trail and the real day–night terminator;
+- pixel counts, summed fire radiative power and night-time share, each compared with the previous 24 h;
+- a breakdown by continent;
+- the largest fire complexes, each named after the nearest town.
+
+Click a fire to see its numbers and a NASA FIRMS link. For an incident, the globe flies down into its replay.
 
 **Archive.** Ten major fires of 2024–2025, rebuilt from VIIRS and refined with the Sentinel-2 burn scar:
 
@@ -46,6 +55,12 @@ They open at the latest satellite pass and carry a `LIVE` tag. A world map in th
 ¹ Galician territory only; the fire also burned across the border into Portugal and merged with neighbouring fires. Ōfunato is small, with many pixels under cloud, and VIIRS sees too little of it.
 
 <table><tr>
+<td><img src="docs/img/globe.jpg" alt="Earth view: every VIIRS fire pixel on the planet over the last 8 days on a 3D globe, with the fires burning now"></td>
+<td><img src="docs/img/forecast.jpg" alt="Spread forecast for the Park Fire issued on 25 July, verified 24 h later against the observed growth"></td>
+</tr><tr>
+<td><b>Earth.</b> Every VIIRS fire pixel on the planet from the last 8 days, replayed in 3-hour frames on a globe with the real day–night terminator. Click a burning-now fire to fly down into its replay.</td>
+<td><b>Spread forecast.</b> A 24 h forecast of the Park Fire issued at 11:00 on 25 July, verified a day later: green burned as forecast, red burned but was missed, blue was forecast but did not burn. It scores 0.74 against 0.59 for a uniform buffer.</td>
+</tr><tr>
 <td><img src="docs/img/drones.jpg" alt="Drones mode: the fleet orbiting tracked hot spots and the thermal camera view"></td>
 <td><img src="docs/img/resources.jpg" alt="Resources mode: air tankers, engines and crews working the fire"></td>
 </tr><tr>
@@ -58,6 +73,8 @@ They open at the latest satellite pass and carry a `LIVE` tag. A world map in th
 <td><b>Pantanal, Brazil.</b> A month of wetland fires around Corumbá, with daily perimeters and hot spots.</td>
 <td><b>Burn severity.</b> Sentinel-2 dNBR at 20 m for the Palisades Fire, shown on each pixel once it has burned on the timeline.</td>
 </tr></table>
+
+![Compare fires: growth curves of every incident on a log scale, with the Park, Smokehouse Creek and Pantanal fires pinned](docs/img/compare.jpg)
 
 ## What you can do
 
@@ -73,7 +90,22 @@ They open at the latest satellite pass and carry a `LIVE` tag. A world map in th
   - Sentinel-2 before and after, with a slider.
   - Smoke that leans with the hourly observed wind.
   - Terrain lit by the real sun, darkening at night.
-- **Hover the terrain** for elevation, the time each place burned, and its severity.
+- **Hover the terrain** for elevation, the time each place burned, its land cover and its severity.
+- **Forecast the spread** (`F`). From any moment, the browser runs a fire-spread model 6, 12 or 24 h ahead in a web worker and draws hourly isochrones.
+  - Wind, slope, fuel and fuel moisture come from the hour-by-hour data (details under *How it works*).
+  - After the forecast window, the model is scored against what the satellites actually saw, next to a simple baseline.
+  - *Hindcast* re-issues the forecast every 12 h through the whole fire and charts the score at each issue time.
+- **Front speed.** Arrows on the active front show how fast and in which direction each part of it advanced, from the gradient of the arrival-time map.
+- **Fire weather.** Tracks the Fosberg Fire Weather Index and the dead fuel moisture hour by hour. Critical hours (RH ≤ 15 % with 20 mph wind or 35 mph gusts) are shaded on the charts and listed as key events. A rank correlation then tests whether the fire grew more on worse fire-weather days.
+- **Smoke and carbon.**
+  - The height of the smoke column, modelled from each pass's fire radiative power and the boundary-layer depth; the 3D smoke rises to it.
+  - The fuel burned and CO₂ released so far, from the fire radiative energy integrated over every pass.
+- **Compare fires.** Plots the growth curves of every incident on one chart, on a log or %-of-final scale. You can pin up to four fires and sort a table by:
+  - time to reach 90 % of the final area;
+  - biggest day;
+  - peak fire power;
+  - fastest advance;
+  - main fuels.
 - **Charts** for burned area, expansion rate and fire radiative power per pass (Incident mode); active hot spots, strongest hot spot and drone battery (Drones mode); drops, fire line and personnel (Resources mode). Click a chart to jump to that moment, or download any chart as CSV.
 - **Key events** are computed from the data:
   - first detection
@@ -88,10 +120,14 @@ They open at the latest satellite pass and carry a `LIVE` tag. A world map in th
   Hot-spot alerts and the Air Ops log have their own lists. Click any event to fly there.
 - **Tour.** A guided story of each incident, from first detection through the run, peak power, drones, response, severity and before/after.
 - **Live FIRMS.** Overlay near-real-time NASA FIRMS detections on the current view with your free MAP_KEY. Jump to open wildfires from NASA EONET.
-- **Share.** Copy a link that opens the same instant, mode, selection, layers and camera.
+- **Share and export.**
+  - Copy a link that opens the same instant, mode, selection, layers, camera and spread forecast.
+  - Download the burned area, the daily perimeters or the forecast isochrones as GeoJSON, or the VIIRS detections as CSV.
+  - Save a captioned PNG of the map.
+  - Record a timelapse of the fire straight from the 3D map as a video.
 - English, Português and Español; metric or imperial units; local time or UTC; light or dark theme. Works on phones.
 
-Keyboard: `Space` play/pause · `←`/`→` one hour (`Shift`: one day) · `[`/`]` events · `,`/`.` passes · `1`/`2`/`3` modes · `R` reset view · `Esc` close.
+Keyboard: `Space` play/pause · `←`/`→` one hour (`Shift`: one day) · `[`/`]` key events · `,`/`.` passes · `1`/`2`/`3` modes · `F` forecast · `D` 3D · `R` reset view · `G` Earth view · `?` all shortcuts · `Esc` close.
 
 ## How it works
 
@@ -123,7 +159,24 @@ Keyboard: `Space` play/pause · `←`/`→` one hour (`Shift`: one day) · `[`/`
    - The top complexes are named from the Natural Earth gazetteer ("Fire near Birao", with distance and bearing).
    - Each gets a time zone, the nearest airport and a fleet, and goes through steps 1–4 with the latest Sentinel-2 view. Weather comes from Open-Meteo.
    - With no post-fire image yet, the footprint is VIIRS-only.
-7. **Simulated response** (`src/sim/`). This part is pure functions of time, so scrubbing in either direction is exact:
+7. **Spread model** (`src/model/`).
+   - **Method.** A minimum-travel-time search (Finney 2002) on the arrival-time grid, run as a time-dependent Dijkstra search over 16 neighbours.
+   - **Spread shape.** Each burning cell spreads as a Huygens ellipse (Anderson 1983). Its head points along the vector sum of the Rothermel wind and slope factors.
+   - **Rate of spread.** `k × fuel × moisture damping × (1 + |φ_wind + φ_slope|)`, where:
+     - wind is the hourly observation;
+     - slope comes from the terrain tiles;
+     - fuel is set by ESA WorldCover 10 m land cover;
+     - moisture damping uses the Fosberg equilibrium moisture from the hourly temperature and humidity.
+   - **Calibration.** The single constant `k` is fitted to the growth the satellites saw in the 12 h before the forecast is issued. Nothing after the issue time is used.
+   - **Verification.** Skill is the Sørensen overlap of forecast and observed new growth, scored against a uniform buffer grown at the observed rate.
+   - **Hindcast results.** Over 158 24-h forecasts on the ten archive fires (`scripts/hindcast.mjs`), the model scores 0.26 on average against 0.22 for the baseline.
+8. **Smoke and carbon** (`src/lib/plume.ts`, `src/data/analytics.ts`).
+   - **Plume top** follows Sofiev et al. (2012): *H = 0.24·H<sub>ABL</sub> + 170 m·(FRP / 1 MW)<sup>0.35</sup>·exp(−0.6·N²<sub>FT</sub>/N₀²)*.
+     - By day, the boundary layer H<sub>ABL</sub> is taken at the lifting condensation level, 125 m per °C of dew-point depression; at night it is 300 m.
+     - The free-troposphere stability N²<sub>FT</sub> takes a typical 10⁻⁴ s⁻².
+   - **Fuel burned** is the fire radiative energy (FRP integrated over every pass) × 0.368 kg/MJ (Wooster et al. 2005).
+   - **CO₂** is fuel burned × 1.6 kg/kg (Andreae 2019).
+9. **Simulated response** (`src/sim/`). This part is pure functions of time, so scrubbing in either direction is exact:
    - Drones are tasked at each overpass to the live edge of the strongest hot spots.
    - Aircraft fly event-scheduled drop cycles in daylight.
    - Ground units ride the perimeter.
@@ -193,9 +246,10 @@ npm run typecheck
 npm run build && npx vite preview --port 4173 &
 npm i --no-save playwright && npx playwright install chromium
 npm run smoke                    # opens every incident in Chromium, walks the 3 modes, checks layers and errors
-npm run e2e                      # drives every control (28 checks): timeline, keyboard, layers, menus, camera,
-                                 # share links, languages, tour, incident picker,
-                                 # world map, live fires, mobile layout
+npm run e2e                      # drives every control (41 checks): timeline, keyboard, layers, menus, camera,
+                                 # spread forecast and hindcast, fire weather, compare fires, exports and video,
+                                 # share links, languages, tour, incident picker, Earth view, live fires, mobile
+node scripts/hindcast.mjs        # re-scores the spread model on every archive fire
 ```
 
 CI (`.github/workflows/ci.yml`) runs the typecheck, the build and the pipeline tests on every push.
@@ -207,6 +261,13 @@ CI (`.github/workflows/ci.yml`) runs the typecheck, the build and the pipeline t
 - VIIRS pixels are 375 m (larger at the edge of the swath), and very hot fires light up neighbouring pixels. That is why the final footprint comes from Sentinel-2 rather than VIIRS alone; VIIRS alone overestimates the Palisades Fire by about 80 %.
 - Sentinel-2 composites can miss small areas under persistent cloud or smoke; VIIRS fills them.
 - The weather is one airport station, which can be tens of kilometres from the fire. Live fires use Open-Meteo model weather (`EXTERNAL`), not observations.
+- **The spread forecast is a research model, not an operational one.**
+  - It knows wind, slope, broad land-cover fuel and humidity. It does not know spotting, suppression, fuel moisture from rain, or the wind field around terrain.
+  - Its hindcast skill (Sørensen 0.26) beats a simple buffer but is modest, as is typical for 24-h spread forecasts.
+- **Plume heights are estimates.**
+  - The Sofiev formula was fitted to plumes seen by MISR, and the boundary layer and stability are assumed rather than measured.
+  - Pyrocumulonimbus columns can go higher than the formula predicts.
+- **Fuel and CO₂ totals are rough.** Polar orbiters sample the fire's daily cycle only a few times a day, and small or cool fires fall below VIIRS detection; uncertainty is a factor of about 2.
 - **Live fires have no burn scar yet**, so their footprint is VIIRS-only and runs large, like the 80 % above. Their names come from the nearest town in a gazetteer, not from an agency. A complex can be a fire, a cluster of agricultural burns, or a gas flare that survived the filters.
 - The archive's derived areas sit within ±8 % of the official figures for the five US/Canada fires. Larouco is +30 % against the Galician-territory figure, and Ōfunato is −23 %.
 - **Drones, aircraft, crews, drops, fire line, personnel and the thermal camera are simulated.** The thermal temperatures are illustrative. Containment is interpolated between reported values (Park, Palisades) or simulated (Pantanal).
@@ -222,5 +283,7 @@ CI (`.github/workflows/ci.yml`) runs the typecheck, the build and the pipeline t
 - Weather for live fires: [Open-Meteo](https://open-meteo.com) (CC BY 4.0).
 - Gazetteer: Natural Earth populated places (public domain); time zones: timezonefinder.
 - AWS Terrain Tiles (Mapzen terrarium; SRTM, USGS 3DEP and others).
+- ESA WorldCover 10 m 2021 v200 (CC BY 4.0), © ESA WorldCover project.
+- Land outlines for the globe: Natural Earth (public domain).
 - Basemap imagery and labels © Esri and its partners.
 - Reported facts link to their sources in the app: CAL FIRE, InciWeb, NASA Earth Observatory, Xunta de Galicia, City of Malibu, CBC, Mongabay, NBC Los Angeles, LAist, Spectrum News, NSPR, Firehouse, Al Jazeera, Anadolu, Euronews, Ta Nea, The Objective, Wikipedia.

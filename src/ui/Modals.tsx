@@ -124,7 +124,8 @@ function AboutModal({ onClose }: { onClose: () => void }) {
       <h2>Methods &amp; sources</h2>
       <p className="muted" style={{ marginTop: 0 }}>
         Emberline replays a wildfire from open satellite and station archives. Every number on screen carries its provenance: <Chip p="real" /> measured,{" "}
-        <Chip p="derived" /> computed here from measurements, <Chip p="reported" /> published by agencies or press, <Chip p="external" /> third-party layers, <Chip p="sim" /> simulated.
+        <Chip p="derived" /> computed here from measurements, <Chip p="reported" /> published by agencies or press, <Chip p="external" /> third-party layers or model weather, <Chip p="model" /> a physical model run on the data,{" "}
+        <Chip p="sim" /> simulated.
       </p>
       <p>
         <b>Exploratory analysis and training tool.</b> It is not an operational fire-spread prediction or incident-management system, and the drones, aircraft and crews are a simulated rehearsal on top of the real fire.
@@ -208,9 +209,39 @@ function AboutModal({ onClose }: { onClose: () => void }) {
       <h4>5 · Weather</h4>
       <p>
         Hourly wind, gusts, temperature and humidity (from dew point) come from the nearest airport in NOAA's Integrated Surface Database. METAR remarks that mention the fire or
-        smoke (FU) appear as events. Smoke on the map drifts with the observed wind.
+        smoke (FU) appear as events. Smoke on the map drifts with the observed wind. Live fires use Open-Meteo model weather instead.
       </p>
-      <h4>6 · Simulated response</h4>
+      <p>
+        <b>Fire weather.</b> The Fosberg Fire Weather Index combines the equilibrium moisture content of dead fuels (from temperature and humidity) with wind speed on a 0–100
+        scale; 50 and above is critical. Hours with relative humidity at or below 15% and wind of 20 mph or gusts of 35 mph are marked as critical fire weather. The daily peak
+        index is rank-correlated (Spearman) with the day's growth to show how far the weather explains the runs.
+      </p>
+      <h4>6 · Spread forecast</h4>
+      <p>
+        From any moment the forecast grows the fire forward with a minimum-travel-time search (Finney 2002) on the arrival-time grid: a time-dependent Dijkstra search over 16
+        neighbours, where each burning cell spreads as a Huygens ellipse (Anderson 1983) whose head points along the vector sum of the Rothermel wind and slope factors. The rate
+        of spread is <i>k</i> × fuel × moisture damping × (1 + |φ<sub>wind</sub> + φ<sub>slope</sub>|), with the hourly wind, slope from the terrain tiles, a relative fuel
+        multiplier per ESA WorldCover class (tree 0.8, shrub 1.0, grass 1.2, crops 0.5, built-up 0.25, bare 0.2, wetland 1.1, water and snow 0) and Fosberg moisture damping
+        from the hourly temperature and humidity. Each part of the front also keeps some of the speed and direction it showed over the previous 12 hours, so a head that just made a run keeps running. The single constant <i>k</i> is fitted
+        to the growth the satellites saw in the 12 h before the issue time; nothing after it is used.
+      </p>
+      <p>
+        Once the forecast window has passed it is scored against the observed new growth with the Sørensen–Dice overlap (1 = perfect), next to a uniform buffer grown at the
+        observed rate. Over 158 24-hour forecasts on the ten archive fires the model averages 0.26 against 0.22 for the buffer. It knows nothing of spotting, suppression, rain
+        or terrain-steered winds: treat it as a research model, not an operational prediction.
+      </p>
+      <h4>7 · Smoke and carbon</h4>
+      <p>
+        The smoke column top is estimated from each pass's total fire radiative power with Sofiev et al. (2012): <i>H</i> = 0.24 <i>H</i><sub>ABL</sub> + 170 m × (FRP / 1
+        MW)<sup>0.35</sup> × exp(−0.6 <i>N</i>²<sub>FT</sub> / <i>N</i>₀²). By day the boundary-layer depth <i>H</i><sub>ABL</sub> is taken at the lifting condensation level,
+        125 m per °C of dew-point depression (600–4,000 m); at night it is 300 m. The free-troposphere stability <i>N</i>²<sub>FT</sub> is a typical 10⁻⁴ s⁻². The 3D smoke
+        rises to this height.
+      </p>
+      <p>
+        Fuel burned is the fire radiative energy, the FRP of every overpass integrated through time, times 0.368 kg per MJ (Wooster et al. 2005); CO₂ is 1.6 kg per kg of fuel
+        (Andreae 2019). Polar orbiters sample the fire's daily cycle only a few times a day and miss small or cool fires, so read these as order-of-magnitude estimates.
+      </p>
+      <h4>8 · Simulated response</h4>
       <p>
         Drones are tasked at every overpass to the strongest tracked hot spots and orbit them; their camera renders the real arrival-time and severity grids as a thermal image
         (temperatures are illustrative). Aircraft fly drop cycles from the real air base to the most active hot spots in daylight; crews and dozers build line from the heel of the
@@ -396,6 +427,7 @@ function KeysModal({ onClose }: { onClose: () => void }) {
         [["Space"], t("k_play")],
         [["←", "→"], t("k_hour")],
         [["Shift", "←", "→"], t("k_day")],
+        [["[", "]"], t("k_event")],
         [[",", "."], t("k_pass")],
         [["1", "2", "3"], t("k_modes")],
         [["F"], t("k_forecast")],

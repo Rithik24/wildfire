@@ -79,12 +79,16 @@ await check("keyboard: arrows, passes, events, modes", async () => {
   const t2 = (await store()).time;
   await page.keyboard.press(".");
   const t3 = (await store()).time;
+  await page.keyboard.press("]");
+  const t4 = await st(() => ({ t: window.__store.getState().time, ev: window.__store.getState().selectedEvent }));
+  await page.keyboard.press("[");
+  const t5 = (await store()).time;
   await page.keyboard.press("2");
   const m2 = (await store()).mode;
   await page.keyboard.press("3");
   const m3 = (await store()).mode;
   await page.keyboard.press("1");
-  return Math.round(t1 - t0) === 3600 && Math.round(t1 - t2) === 86400 && t3 > t2 && m2 === "drones" && m3 === "resources";
+  return Math.round(t1 - t0) === 3600 && Math.round(t1 - t2) === 86400 && t3 > t2 && t4.t > t3 && t4.ev === t4.t && t5 < t4.t && m2 === "drones" && m3 === "resources";
 });
 
 await check("timeline drag seeks", async () => {
@@ -402,7 +406,7 @@ await check("fire now: modelled smoke column, fuel burned, CO2 released", async 
   const [, fuel] = get("Fuel burned");
   const [, co2] = get("CO₂ released");
   const mass = (x) => { const m = x.match(/([\d.,]+)\s*(Mt|kt|t)\b/); return m ? Number(m[1].replace(/,/g, "")) * { t: 1, kt: 1e3, Mt: 1e6 }[m[2]] : NaN; };
-  const h = Number(plume.replace(/[^\d]/g, ""));
+  const h = Number(plume.replace(/[^\d]/g, "")) / (/ft/.test(plume) ? 3.281 : 1); // metres, whichever units an earlier check left on
   const ratio = mass(co2) / mass(fuel);
   // more fuel has burned a day later
   await st(() => { const s = window.__store.getState(); s.setTime(s.time + 86400); });

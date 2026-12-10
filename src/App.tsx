@@ -14,6 +14,7 @@ import { passesWithFire } from "./data/analytics";
 import { runForecast, useSpreadModel } from "./model/actions";
 import { GlobeView } from "./globe/GlobeView";
 import { RecordingPill } from "./ui/ExportMenu";
+import { eventsForMode } from "./ui/events";
 
 function usePlayback() {
   useEffect(() => {
@@ -77,6 +78,16 @@ function useKeyboard() {
           const ps = passesWithFire(b);
           const p = e.key === "." ? ps.find((x) => x.t > s.time + 60) : [...ps].reverse().find((x) => x.t < s.time - 60);
           if (p) s.setTime(p.t);
+          break;
+        }
+        case "[":
+        case "]": {
+          const evs = eventsForMode(b, s.mode, s.lang);
+          const ev = e.key === "]" ? evs.find((x) => x.t > s.time + 60) : [...evs].reverse().find((x) => x.t < s.time - 60);
+          if (ev) {
+            s.setTime(ev.t);
+            s.set({ selectedEvent: ev.t });
+          }
           break;
         }
         case "r":
