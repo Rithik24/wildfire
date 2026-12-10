@@ -1361,7 +1361,7 @@ a {
   position: fixed;
   inset: 0;
   background: rgba(20, 15, 10, 0.45);
-  z-index: 90;
+  z-index: 220; /* above the Earth view */
   display: grid;
   place-items: center;
   padding: 16px;
@@ -2728,5 +2728,268 @@ a {
   }
   .globe:has(.globe-panel.collapsed) .maplibregl-ctrl-bottom-right {
     bottom: 64px;
+  }
+}
+
+/* ---------- compare fires ---------- */
+.cf h2 {
+  margin-bottom: 2px;
+}
+.cf-sub {
+  margin: 0 0 12px;
+  font-size: 13px;
+  max-width: 760px;
+}
+.cf-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.cf-fact {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--bg);
+}
+.cf-fact .lbl {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.cf-fact .nm {
+  font-weight: 700;
+  font-size: 14px;
+}
+.cf-fact .v {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.cf-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+.cf-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.cf-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 2px 8px 2px 6px;
+  font: 600 12px var(--font);
+  cursor: pointer;
+}
+.cf-pin i,
+.cf-other i {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.cf-other {
+  font-size: 12px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cf-other i {
+  background: var(--muted);
+  opacity: 0.5;
+}
+.cf-chart {
+  position: relative;
+  width: 100%;
+}
+.cf-chart svg {
+  display: block;
+  cursor: crosshair;
+}
+.cf-chart .grid {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.cf-chart .ax {
+  fill: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.cf-chart .ax.ttl {
+  font-size: 11.5px;
+}
+.cf-chart .ln {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.cf-chart .ln.other {
+  stroke: var(--muted);
+  stroke-opacity: 0.38;
+  stroke-width: 1.3;
+}
+.cf-chart .ln.other.hl {
+  stroke: var(--text);
+  stroke-opacity: 0.9;
+  stroke-width: 2;
+}
+.cf-chart .ln.pinned {
+  stroke-width: 2.2;
+}
+.cf-chart .endlbl {
+  fill: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.cf-chart .xh {
+  stroke: var(--muted);
+  stroke-dasharray: 3 3;
+}
+.cf-chart .dot {
+  stroke: var(--card);
+  stroke-width: 2;
+}
+.cf-chart .dot.other {
+  fill: var(--text);
+}
+.cf-tip {
+  position: absolute;
+  line-height: 1.4;
+  min-width: 210px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  padding: 7px 10px;
+  font-size: 12px;
+  pointer-events: none;
+}
+.cf-tip .hd {
+  font-weight: 700;
+  margin-bottom: 3px;
+}
+.cf-tip .tr {
+  display: grid;
+  grid-template-columns: 10px 1fr auto;
+  gap: 2px 7px;
+  align-items: center;
+  margin: 1px 0;
+}
+.cf-tip .tr i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.cf-tip .tr b {
+  font-variant-numeric: tabular-nums;
+}
+.cf-tip .hint {
+  color: var(--muted);
+  margin-top: 3px;
+}
+.cf-table-wrap {
+  overflow-x: auto;
+  margin-top: 10px;
+}
+.cf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.cf-table th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  padding: 4px 6px;
+  white-space: nowrap;
+}
+.cf-table th button {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.cf-table th.num,
+.cf-table td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.cf-table td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  line-height: 1.35;
+}
+.cf-table td.num {
+  white-space: nowrap;
+}
+.cf-table td.nm {
+  min-width: 220px;
+}
+.cf-table td small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+.cf-table td.nm .linkish {
+  font-weight: 700;
+  text-align: left;
+  padding: 0;
+}
+.cf-table tr.cur td {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.cf-table tr.hl td {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.cf-table td.pin,
+.cf-table th.pin {
+  width: 22px;
+}
+.pinbox {
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  border: 1.5px solid var(--muted);
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  margin-top: 2px;
+}
+.pinbox:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.cf-table td.fuel {
+  white-space: nowrap;
+}
+.cf-table td.fuel i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  margin-right: 5px;
+  vertical-align: -1px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+}
+.cf-note {
+  font-size: 11.5px;
+  margin: 10px 0 0;
+}
+@media (max-width: 700px) {
+  .cf-facts {
+    grid-template-columns: 1fr;
   }
 }

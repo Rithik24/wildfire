@@ -6,8 +6,9 @@ import { Icon } from "./icons";
 import { Chip } from "./common";
 import { selectIncident } from "../app-actions";
 import { WorldMap } from "./WorldMap";
+import { CompareFires } from "./CompareFires";
 
-function Modal({ children, onClose, wide }: { children: React.ReactNode; onClose: () => void; wide?: boolean }) {
+function Modal({ children, onClose, wide, width }: { children: React.ReactNode; onClose: () => void; wide?: boolean; width?: number }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", k);
@@ -15,7 +16,7 @@ function Modal({ children, onClose, wide }: { children: React.ReactNode; onClose
   }, [onClose]);
   return (
     <div className="modal-bg" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" style={wide ? { width: "min(1000px, 100%)" } : undefined}>
+      <div className="modal" role="dialog" aria-modal="true" style={width ? { width: `min(${width}px, 100%)` } : wide ? { width: "min(1000px, 100%)" } : undefined}>
         <button className="icon-btn x" onClick={onClose} aria-label="Close">
           <Icon name="x" size={16} />
         </button>
@@ -31,6 +32,12 @@ export function Modals() {
   if (panel === "incidents") return <IncidentsModal onClose={close} />;
   if (panel === "about") return <AboutModal onClose={close} />;
   if (panel === "live") return <LiveModal onClose={close} />;
+  if (panel === "fires")
+    return (
+      <Modal onClose={close} width={1180}>
+        <CompareFires onClose={close} />
+      </Modal>
+    );
   return null;
 }
 

@@ -128,7 +128,7 @@ interface State {
 
   hover: Hover | null;
   toast: string | null;
-  panel: "about" | "live" | "incidents" | null;
+  panel: "about" | "live" | "incidents" | "fires" | null;
   /** the Earth view: every fire on the planet over the scan window */
   globe: boolean;
   tour: number | null;

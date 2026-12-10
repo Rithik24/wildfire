@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useStore, useQuantTime, timeRange } from "../store";
-import { useT } from "../i18n";
+import { landcoverLabel, useT } from "../i18n";
 import { useFmt, type Fmt } from "../lib/format";
 import { Chip } from "./common";
 import { Icon } from "./icons";
@@ -321,6 +321,7 @@ function HindcastChart({ pts, t0, t1, fmt }: { pts: HindcastPoint[]; t0: number;
 export function LandcoverCard() {
   const b = useStore((s) => s.bundle)!;
   const on = useStore((s) => s.layers.landcover.on);
+  const lang = useStore((s) => s.lang);
   const time = useQuantTime(3600);
   const fmt = useFmt();
   const t = useT();
@@ -352,14 +353,14 @@ export function LandcoverCard() {
         <>
           <div className="stack" aria-hidden>
             {rows.map((c) => (
-              <i key={c.code} style={{ width: `${(100 * c.nowHa) / total}%`, background: c.color }} title={c.label} />
+              <i key={c.code} style={{ width: `${(100 * c.nowHa) / total}%`, background: c.color }} title={landcoverLabel(lang, c.label)} />
             ))}
           </div>
           <div className="lc-rows">
             {rows.slice(0, 6).map((c) => (
               <div key={c.code} className="lc-row">
                 <i style={{ background: c.color }} />
-                <span>{c.label}</span>
+                <span>{landcoverLabel(lang, c.label)}</span>
                 <b>{fmt.area(c.nowHa)}</b>
                 <span className="muted">{total ? Math.round((100 * c.nowHa) / total) : 0}%</span>
               </div>

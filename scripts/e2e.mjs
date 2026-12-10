@@ -269,6 +269,31 @@ await check("fire weather: FFWI chart, fuel moisture, growth correlation", async
   return line >= 1 && thr === 1 && tiles === 1 && fuel === 1 && corr === 1 && back === 1;
 });
 
+await check("compare fires: growth curves, pins, sorting, tooltip", async () => {
+  await page.click(".tb-btn:has-text('Analysis')");
+  await page.click("[data-action='compare-fires']");
+  await page.waitForSelector(".cf-chart svg");
+  const n = await st(() => window.__store.getState().index.filter((i) => i.curve && i.curve.length > 1).length);
+  const lines = await page.locator(".cf-chart .ln").count();
+  const pinned0 = await page.locator(".cf-chart .ln.pinned").count();
+  const curRow = await page.locator(".cf-table tr.cur").count();
+  await page.locator(".cf-table th button", { hasText: "To 90%" }).click();
+  const firstT90 = await page.locator(".cf-table tbody tr").first().getAttribute("data-fire");
+  const fastest = await st(() => [...window.__store.getState().index].filter((i) => i.t90_h != null).sort((a, b) => a.t90_h - b.t90_h)[0].id);
+  // pin a fourth fire from the table, then unpin it from the legend
+  await page.locator(".cf-table tbody tr:not(.cur) .pinbox:not(.on)").first().click();
+  const pinned1 = await page.locator(".cf-chart .ln.pinned").count();
+  await page.locator(".cf-pin").last().click();
+  const pinned2 = await page.locator(".cf-chart .ln.pinned").count();
+  const box = await page.locator(".cf-chart svg").boundingBox();
+  await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.4);
+  const tip = await page.locator(".cf-tip .tr").count();
+  await page.locator(".seg button", { hasText: "% of final area" }).click();
+  await page.screenshot({ path: `${out}/compare.png` });
+  await page.keyboard.press("Escape");
+  return lines === n && n >= 10 && pinned0 === 3 && curRow === 1 && firstT90 === fastest && pinned1 === 4 && pinned2 === 3 && tip >= 3;
+});
+
 await check("drone mode: select, camera palettes, zoom, full view, follow", async () => {
   await page.click(".modes button:has-text('Drones')");
   await page.click(".right .row >> nth=2");

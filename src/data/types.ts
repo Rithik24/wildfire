@@ -200,6 +200,19 @@ export interface IncidentIndexItem {
   reported_acres?: number;
   thumb: string | null;
   live?: LiveInfo;
+  /** growth summary for comparing fires (pipeline/make_index.py) */
+  first_detection?: string;
+  curve_step_h?: number;
+  /** burned area (ha) every curve_step_h hours from the first detection */
+  curve?: number[];
+  t50_h?: number | null;
+  t90_h?: number | null;
+  peak_frp_mw?: number | null;
+  peak_day_ha?: number | null;
+  peak_day?: string | null;
+  max_advance_km?: number | null;
+  hotspots?: number | null;
+  fuels?: { label: string; color: string; pct: number }[];
 }
 
 export interface LiveInfo {

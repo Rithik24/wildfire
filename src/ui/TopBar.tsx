@@ -171,6 +171,9 @@ export function TopBar() {
               <Icon name="route" size={14} /> {t("l_perimeters")}
             </button>
             <hr />
+            <button className="mi" onClick={() => (set({ panel: "fires" }), close())} data-action="compare-fires">
+              <Icon name="trend" size={14} /> {t("cf_menu")}…
+            </button>
             <button className="mi" onClick={() => (set({ panel: "live" }), close())}>
               <Icon name="radio" size={14} /> {t("live")}…
             </button>

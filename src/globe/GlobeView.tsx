@@ -567,6 +567,9 @@ function Globe() {
             </button>
           ))}
         </div>
+        <button className="g-btn wide" onClick={() => useStore.getState().set({ panel: "fires" })} data-action="globe-compare">
+          <Icon name="trend" size={13} /> {t("g_compare")}
+        </button>
         <p className="gp-foot">{t("g_footnote")}</p>
       </aside>
 
