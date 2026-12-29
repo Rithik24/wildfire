@@ -440,3 +440,41 @@ export function fireWeatherAt(b: IncidentBundle, t: number): { ffwi: number; emc
   if (Math.abs(fw.t[j] - t) > 3 * 3600) return null;
   return { ffwi: fw.ffwi[j], emc: fw.emc[j], critical: fw.critical.some(([a, z]) => t >= a && t < z) };
 }
+
+export interface SmokePoint {
+  pos: LngLat;
+  strength: number; // 0..1
+}
+
+const smokeCache = new WeakMap<IncidentBundle, { key: number; v: SmokePoint[] }>();
+
+/**
+ * Where the smoke comes from: the most powerful fire pixels of the last hours, thinned to one per
+ * ~900 m and moved up to the part of the front that has advanced since the satellite passed.
+ */
+export function smokeSources(b: IncidentBundle, t: number, max = 34): SmokePoint[] {
+  const key = Math.floor(t / 900);
+  const hit = smokeCache.get(b);
+  if (hit && hit.key === key) return hit.v;
+  const T = key * 900;
+  const win = 9 * 3600;
+  const [i0, i1] = detectionRange(b, T, win);
+  const d = b.detections;
+  const cand: { lon: number; lat: number; w: number }[] = [];
+  for (let i = i0; i < i1; i++) {
+    const age = T - (b.meta.t0_epoch + d.t[i] * 60);
+    cand.push({ lon: d.lon[i], lat: d.lat[i], w: d.frp[i] * (1 - (age / win) * 0.85) });
+  }
+  cand.sort((a, z) => z.w - a.w);
+  const out: SmokePoint[] = [];
+  const top = cand[0]?.w || 1;
+  const kx = 111320 * Math.cos((b.meta.center[1] * Math.PI) / 180);
+  for (const c of cand) {
+    if (out.length >= max) break;
+    if (out.some((o) => Math.hypot((o.pos[0] - c.lon) * kx, (o.pos[1] - c.lat) * 110574) < 900)) continue;
+    out.push({ pos: [c.lon, c.lat], strength: Math.max(0.12, Math.sqrt(c.w / top)) });
+  }
+  for (const o of out) o.pos = freshestNear(b, o.pos, T, 2200) ?? o.pos;
+  smokeCache.set(b, { key, v: out });
+  return out;
+}

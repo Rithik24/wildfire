@@ -7,6 +7,8 @@ import { Dock } from "./ui/Dock";
 import { MapView } from "./map/MapView";
 import { Modals } from "./ui/Modals";
 import { Tour } from "./ui/Tour";
+import { firstVisit, Guide } from "./ui/Guide";
+import { Cinema, startCinema, stopCinema } from "./ui/Cinema";
 import { loadIndex } from "./data/load";
 import { selectIncident } from "./app-actions";
 import { readUrl, syncUrl } from "./url";
@@ -49,7 +51,7 @@ function useKeyboard() {
         s.set({ panel: s.panel === "keys" ? null : "keys" });
         return;
       }
-      if (s.panel) return; // dialogs handle their own keys
+      if (s.panel || s.welcome) return; // dialogs handle their own keys
       const b = s.bundle;
       if (!b || s.globe) return; // the globe has its own keys
       const [t0, t1] = timeRange(b);
@@ -111,7 +113,14 @@ function useKeyboard() {
           if (e.metaKey || e.ctrlKey || e.altKey) return;
           s.set({ view3d: !s.view3d });
           break;
+        case "c":
+        case "C":
+          if (e.metaKey || e.ctrlKey || e.altKey) return;
+          if (s.cinema) stopCinema();
+          else startCinema();
+          break;
         case "Escape":
+          if (s.cinema) return stopCinema();
           s.set({ follow: null, cameraOpen: false, panel: null, sheetOpen: false });
           break;
       }
@@ -129,6 +138,7 @@ export function App() {
   const theme = useStore((s) => s.theme);
   const globe = useStore((s) => s.globe);
   const lang = useStore((s) => s.lang);
+  const cinema = useStore((s) => s.cinema);
   const t = useT();
   usePlayback();
   useKeyboard();
@@ -155,6 +165,7 @@ export function App() {
         const known = url.incident && idx.some((i) => i.id === url.incident);
         const globe = !!world && (url.globe || (!known && !url.tour));
         useStore.getState().set({ index: idx, worldPath: world, liveUpdated: updated, globe });
+        if (!known && !url.tour && firstVisit()) useStore.getState().set({ welcome: true });
         if (globe && !known) return;
         const id = known ? url.incident : idx.find((i) => i.id === "park-2024")?.id ?? idx[0]?.id;
         if (id) return selectIncident(id, url).then(() => url.tour && useStore.getState().set({ tour: 0 }));
@@ -177,7 +188,7 @@ export function App() {
   }, [bundle]);
 
   return (
-    <div className="app">
+    <div className={`app ${cinema ? "cinema" : ""}`}>
       {/* the replay sits under the Earth view; keep focus and screen readers out of it while the globe is up */}
       <div className="replay" inert={globe}>
         <TopBar />
@@ -194,9 +205,18 @@ export function App() {
       <GlobeView />
       {(loading != null || (!bundle && !error)) && (
         <div className="loading" aria-live="polite">
+          <div className="ld-embers" aria-hidden="true">
+            {Array.from({ length: 16 }, (_, i) => (
+              <i key={i} style={{ left: `${(i * 61.8) % 100}%`, animationDelay: `${-((i * 0.77) % 6)}s`, animationDuration: `${4.5 + ((i * 1.3) % 4)}s` }} />
+            ))}
+          </div>
           <div className="box">
-            <div style={{ fontWeight: 700, fontSize: 18 }}>Emberline</div>
-            <div className="muted">{t("loading")}…</div>
+            <svg className="ld-logo" width="64" height="64" viewBox="0 0 32 32" aria-hidden="true">
+              <path d="M3 26 L12 10 L17 18 L21 13 L29 26 Z" fill="#f2691b" />
+              <path d="M3 26 L12 10 L15 15 L10 26 Z" fill="#8f2606" opacity=".6" />
+            </svg>
+            <div className="ld-name">Emberline</div>
+            <div className="ld-msg">{t("loading")}…</div>
             <div className="pbar">
               <i style={{ width: `${Math.round((loading ?? 0.05) * 100)}%` }} />
             </div>
@@ -206,14 +226,16 @@ export function App() {
       {error && (
         <div className="loading">
           <div className="box">
-            <b>Could not load data</b>
+            <b>{t("load_fail")}</b>
             <p className="muted">{error}</p>
           </div>
         </div>
       )}
       <Modals />
       <RecordingPill />
+      <Cinema />
       <Tour />
+      <Guide />
       {toast && <div className="toast">{toast}</div>}
     </div>
   );

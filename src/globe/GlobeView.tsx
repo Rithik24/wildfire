@@ -4,10 +4,13 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { useStore } from "../store";
 import { useT, locale, type Lang, type TKey } from "../i18n";
 import { makeFmt, type Fmt } from "../lib/format";
-import { loadLand } from "../data/load";
+import { loadCities, loadLand } from "../data/load";
 import type { IncidentIndexItem, WorldComplex } from "../data/types";
 import { Icon } from "../ui/icons";
+import { TourButton } from "../ui/TopBar";
 import { selectIncident } from "../app-actions";
+import { softwareGl } from "../lib/gl";
+import { Space } from "./space";
 import { loadGlobe, MERC_LAT, paintNight, REGIONS, type GlobeData } from "./data";
 
 const IMAGERY = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
@@ -31,13 +34,13 @@ function style(): StyleSpecification {
     projection: { type: "globe" },
     state: { frame: { default: 0 }, trail: { default: true } },
     sources: {
-      imagery: { type: "raster", tiles: [IMAGERY], tileSize: 256, maxzoom: 18, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" },
+      imagery: { type: "raster", tiles: [IMAGERY], tileSize: 256, maxzoom: 18, attribution: "Imagery © Esri, Maxar, Earthstar Geographics · Cities: GeoNames" },
     },
     layers: [
-      { id: "bg", type: "background", paint: { "background-color": "#0b1b2d" } },
+      { id: "bg", type: "background", paint: { "background-color": "#0c2136" } },
       { id: "imagery", type: "raster", source: "imagery", paint: { "raster-fade-duration": 200, "raster-saturation": -0.15, "raster-brightness-max": 0.92 } },
     ],
-    sky: { "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 5, 1, 7, 0] },
+    sky: { "atmosphere-blend": 0 }, // space.ts lights the limb from the real sun
   };
 }
 
@@ -50,7 +53,7 @@ function frameGlobe() {
   const wide = W > 900;
   const padding = wide ? { left: 360, top: 56, bottom: 96, right: 0 } : { left: 0, top: 56, bottom: Math.round(H * 0.46), right: 0 };
   const room = Math.min(W - padding.left - padding.right - 30, H - padding.top - padding.bottom);
-  const zoom = Math.max(0.3, Math.log2((Math.max(180, room) * 0.84 * Math.PI) / 512));
+  const zoom = Math.max(0.3, Math.log2((Math.max(180, room) * 0.98 * Math.PI) / 512));
   return { padding, zoom };
 }
 
@@ -81,6 +84,7 @@ function Globe() {
   const el = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const nightRef = useRef<HTMLCanvasElement | null>(null);
+  const spaceRef = useRef<Space | null>(null);
   const worldPath = useStore((s) => s.worldPath);
   const index = useStore((s) => s.index);
   const lang = useStore((s) => s.lang);
@@ -101,6 +105,8 @@ function Globe() {
   const [fading, setFading] = useState(false);
   const [ready, setReady] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
+  const shown = useRef({ frame: 0, trail: true, t: Date.now() / 1000 });
+  shown.current = { frame, trail, t: data?.frames[frame]?.t1 ?? Date.now() / 1000 };
   const spinRef = useRef(spin);
   spinRef.current = spin;
 
@@ -167,7 +173,16 @@ function Globe() {
         ],
       });
       map.addLayer({ id: "night", type: "raster", source: "night", paint: { "raster-fade-duration": 0, "raster-resampling": "linear" } });
-      map.addLayer({ id: "places", type: "raster", source: "places", paint: { "raster-opacity": 0.6, "raster-fade-duration": 200 } });
+      map.addLayer({ id: "places", type: "raster", source: "places", paint: { "raster-opacity": ["interpolate", ["linear"], ["zoom"], 1.5, 0.25, 4, 0.65], "raster-fade-duration": 200 } });
+      const space = new Space();
+      try {
+        map.addLayer(space.back, "bg");
+        map.addLayer(space.front);
+        spaceRef.current = space;
+        loadCities().then((c) => c && map.getStyle() && space.setCities(c));
+      } catch (err) {
+        console.warn("Emberline globe: drawing without sky and lights", err);
+      }
       map.addSource("fires", { type: "geojson", data: { type: "FeatureCollection", features: [] }, buffer: 8, tolerance: 0 });
       const f: ExpressionSpecification = ["get", "f"];
       const F: ExpressionSpecification = ["global-state", "frame"];
@@ -178,7 +193,7 @@ function Globe() {
         type: "circle",
         source: "fires",
         filter: ["all", ["global-state", "trail"], ["<=", f, ["-", F, TRAIL]]],
-        paint: { "circle-radius": sz(0.55), "circle-color": "#8a2a12", "circle-opacity": 0.5, "circle-pitch-alignment": "map", "circle-blur": 0.3 },
+        paint: { "circle-radius": sz(0.55), "circle-color": "#8a2a12", "circle-opacity": ["interpolate", ["linear"], ["zoom"], 3, 0, 6, 0.5], "circle-pitch-alignment": "map", "circle-blur": 0.3 },
       });
       map.addLayer({
         id: "fire-glow",
@@ -190,7 +205,7 @@ function Globe() {
           "circle-radius": sz(1.9),
           "circle-color": FRP_COLOR,
           "circle-blur": 1,
-          "circle-opacity": ["interpolate", ["linear"], age, 0, 0.55, TRAIL - 1, 0.18],
+          "circle-opacity": ["interpolate", ["linear"], ["zoom"], 4.5, 0, 6, ["interpolate", ["linear"], age, 0, 0.55, TRAIL - 1, 0.18]],
           "circle-pitch-alignment": "map",
         },
       });
@@ -203,7 +218,7 @@ function Globe() {
         paint: {
           "circle-radius": sz(0.75),
           "circle-color": FRP_COLOR,
-          "circle-opacity": ["interpolate", ["linear"], age, 0, 1, TRAIL - 1, 0.45],
+          "circle-opacity": ["interpolate", ["linear"], ["zoom"], 3, 0, 5.5, ["interpolate", ["linear"], age, 0, 1, TRAIL - 1, 0.45]],
           "circle-stroke-color": "rgba(255,240,200,0.9)",
           "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 2, 0, 5, ["case", ["==", age, 0], 0.8, 0]],
           "circle-pitch-alignment": "map",
@@ -216,7 +231,7 @@ function Globe() {
             type: "geojson",
             data: { type: "FeatureCollection", features: land.rings.map((r) => ({ type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [r] } })) },
           });
-          map.addLayer({ id: "land", type: "fill", source: "land", paint: { "fill-color": "#24342b" } }, "imagery");
+          map.addLayer({ id: "land", type: "fill", source: "land", paint: { "fill-color": "#2c3f33" } }, "imagery");
         })
         .catch(() => {});
       setReady(true);
@@ -241,9 +256,27 @@ function Globe() {
 
     let raf = 0;
     let last = performance.now();
+    let lastPaint = 0;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches || softwareGl((map.painter as unknown as { context: { gl: WebGL2RenderingContext } }).context.gl);
     const tick = (now: number) => {
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
+      const sp = spaceRef.current;
+      if (sp) {
+        // glide between 3 h frames so fires kindle and fade instead of stepping
+        const { frame, trail, t } = shown.current;
+        const st = sp.state;
+        const k = still || Math.abs(frame - st.frame) > 6 ? 1 : 1 - Math.exp(-dt * 7);
+        const moving = Math.abs(frame - st.frame) > 0.01 || Math.abs((trail ? 1 : 0) - st.trail) > 0.01 || st.t !== t;
+        st.frame += (frame - st.frame) * k;
+        st.trail += ((trail ? 1 : 0) - st.trail) * k;
+        st.t = t;
+        if (!still) st.clock += dt;
+        if (moving || (!still && now - lastPaint > 32)) {
+          lastPaint = now;
+          map.triggerRepaint();
+        }
+      }
       if (spinRef.current && !map.isMoving() && map.getZoom() < 3.5) {
         const c = map.getCenter();
         map.setCenter([c.lng + dt * 4, c.lat]);
@@ -299,6 +332,7 @@ function Globe() {
     const map = mapRef.current;
     if (!map || !ready || !data) return;
     (map.getSource("fires") as GeoJSONSource).setData(data.fc);
+    spaceRef.current?.setFires(data.fc);
     if (!useStore.getState().bundle) map.jumpTo({ center: [data.focusLon, 8] });
   }, [ready, data]);
 
@@ -342,6 +376,16 @@ function Globe() {
     }, 220);
     return () => clearInterval(id);
   }, [playing, data]);
+
+  // the newcomer tour plays the week for you
+  useEffect(() => {
+    const on = () => {
+      setFrame(TRAIL - 1);
+      setPlaying(true);
+    };
+    window.addEventListener("emberline:globe-play", on);
+    return () => window.removeEventListener("emberline:globe-play", on);
+  }, []);
 
   // incident pins
   useEffect(() => {
@@ -387,7 +431,7 @@ function Globe() {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
-      if (useStore.getState().panel) return; // a dialog is open over the globe
+      if (useStore.getState().panel || useStore.getState().welcome) return; // a dialog is open over the globe
       if (e.key === " ") {
         e.preventDefault();
         setPlaying((p) => {
@@ -488,6 +532,7 @@ function Globe() {
           <span className="tag">{t("g_earth")}</span>
         </div>
         <span className="sp" />
+        <TourButton className="g-btn" />
         <button className="g-btn primary" onClick={explore} data-action="globe-close">
           {hasBundle ? <Icon name="x" size={14} /> : <Icon name="flame" size={14} />}
           <span>{hasBundle ? t("g_back") : t("g_explore")}</span>
@@ -610,6 +655,7 @@ function Globe() {
             <span>{t("g_legend_frp")}</span>
             <span className="ramp" style={{ background: `linear-gradient(90deg, ${FRP_LEGEND.join(",")})` }} />
             <span className="old" /> {t("g_legend_old")}
+            <span className="city" /> {t("g_legend_city")}
           </div>
         </div>
       )}
@@ -654,8 +700,8 @@ function Kpi({ label, value, delta, hint, t }: { label: string; value: string; d
       <div className="val">{value}</div>
       <div className="hint">
         {delta != null && Number.isFinite(delta) && (
-          <span className={delta >= 0 ? "up" : "down"} title={t("g_vs_prev")}>
-            {delta >= 0 ? "▲" : "▼"} {Math.abs(Math.round(delta * 100))}%
+          <span className={Math.abs(delta) < 0.005 ? "" : delta > 0 ? "up" : "down"} title={t("g_vs_prev")}>
+            {Math.abs(delta) < 0.005 ? "±" : delta > 0 ? "▲ " : "▼ "}{Math.abs(Math.round(delta * 100))}%
           </span>
         )}{" "}
         {hint}
@@ -696,9 +742,11 @@ function Series({ data, series, frame, setFrame, fmt, t }: { data: GlobeData; se
         {ticks.map((k) => (
           <g key={k}>
             <line x1={x(k)} x2={x(k)} y1={0} y2={H} className="tick" />
-            <text x={x(k) + 2} y={H + 10} className="tl">
-              {fmt.dayShort(data.frames[k].t1)}
-            </text>
+            {x(k) < W - 34 && (
+              <text x={x(k) + 2} y={H + 10} className="tl">
+                {fmt.dayShort(data.frames[k].t1)}
+              </text>
+            )}
           </g>
         ))}
         <path d={area} className="area" />

@@ -86,6 +86,10 @@ export function TimeChart(p: ChartProps) {
     } else {
       for (let tt = first; tt <= t1; tt += 86400 * stepDays) ticks.push({ x: x(tt), label: fmtT.dayShort(tt) });
     }
+    // keep only as many labels as there is room for (about 6 px a letter)
+    const room = Math.max(...ticks.map((k) => k.label.length), 1) * 6 + 8;
+    const every = ticks.length > 1 ? Math.max(1, Math.ceil(room / (ticks[1].x - ticks[0].x))) : 1;
+    if (every > 1) for (let i = ticks.length - 1; i >= 0; i--) if (i % every) ticks.splice(i, 1);
     return { x, y, line, area, max, ticks, iw, ih };
   }, [w, h, p.series, p.domain, p.kind, p.markers, fmtT]);
 
@@ -114,7 +118,7 @@ export function TimeChart(p: ChartProps) {
         {p.tabs ? (
           <span className="seg chart-tabs" role="tablist">
             {p.tabs.options.map((o) => (
-              <button key={o.id} role="tab" aria-selected={p.tabs!.value === o.id} className={p.tabs!.value === o.id ? "on" : ""} onClick={() => p.tabs!.onChange(o.id)}>
+              <button key={o.id} role="tab" aria-selected={p.tabs!.value === o.id} className={p.tabs!.value === o.id ? "on" : ""} title={p.tabs!.value === o.id ? `${p.title} (${p.unit})` : undefined} onClick={() => p.tabs!.onChange(o.id)}>
                 {o.label}
               </button>
             ))}
@@ -187,7 +191,7 @@ export function TimeChart(p: ChartProps) {
               </g>
             ))}
             {geo.ticks.map((tk, i) => (
-              <text key={i} x={tk.x} y={PAD.t + geo.ih + 13} textAnchor="middle" fontSize="9.5" fill="var(--muted)">
+              <text key={i} x={Math.min(tk.x, w - tk.label.length * 2.7)} y={PAD.t + geo.ih + 13} textAnchor="middle" fontSize="9.5" fill="var(--muted)">
                 {tk.label}
               </text>
             ))}

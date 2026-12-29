@@ -22,6 +22,8 @@ export function observedUntil(b: IncidentBundle): number {
 
 export class SpreadClient {
   readonly ready: Promise<{ dem: boolean; fuel: boolean }>;
+  /** elevation (m) per grid cell; stays pending if the terrain tiles cannot be loaded */
+  readonly dem: Promise<Float32Array>;
   private worker: Worker;
   private seq = 0;
   private pending = new Map<number, Pending>();
@@ -30,9 +32,12 @@ export class SpreadClient {
     this.worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     let onReady!: (v: { dem: boolean; fuel: boolean }) => void;
     this.ready = new Promise((r) => (onReady = r));
+    let onDem!: (v: Float32Array) => void;
+    this.dem = new Promise((r) => (onDem = r));
     this.worker.onmessage = (e: MessageEvent<Reply>) => {
       const r = e.data;
       if (r.type === "ready") return onReady({ dem: r.dem, fuel: r.fuel });
+      if (r.type === "dem") return onDem(r.dem);
       const p = this.pending.get(r.req);
       if (!p) return;
       if (r.type === "hindcast-progress") return p.progress?.(r);

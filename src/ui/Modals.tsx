@@ -262,12 +262,20 @@ function AboutModal({ onClose }: { onClose: () => void }) {
         (temperatures are illustrative). Aircraft fly drop cycles from the real air base to the most active hot spots in daylight; crews and dozers build line from the heel of the
         fire. Containment follows reported values where they exist (interpolated between them) and is otherwise simulated. None of this is a record of the real response.
       </p>
+      <h3 className="mh3">9 · What is data and what is drawing</h3>
+      <p>
+        The satellites say where the fire was, when, and how much heat it gave off. The picture adds detail they cannot see. Flames stand only where the arrival-time grid says
+        the front is moving, and on the newest fire pixels; their size follows the measured fire power, but the shape and flicker of each flame, the sparks and the embers are drawn.
+        Smoke starts at the measured hot spots, rises to the modelled height and leans with the observed wind; its curls are drawn. Between satellite passes, the front moves by
+        interpolation. City lights on the Earth view mark places by population; they are not a night photograph.
+      </p>
       <h3 className="mh3">Sources &amp; licences</h3>
       <ul>
         <li>NOAA JPSS VIIRS Enterprise Active Fire (EFIRE), NOAA Open Data Dissemination on AWS: public domain.</li>
         <li>Copernicus Sentinel-2 L2A (contains modified Copernicus Sentinel data), Cloud-Optimized GeoTIFFs by Element 84 on AWS.</li>
         <li>NOAA NCEI Integrated Surface Database (Global Hourly) on AWS: public domain.</li>
         <li>AWS Terrain Tiles (Mapzen terrarium; SRTM, USGS 3DEP and others).</li>
+        <li>City lights on the Earth view: places over 15,000 people from GeoNames (CC BY 4.0).</li>
         <li>Basemap imagery and place labels © Esri and its partners.</li>
         {(m?.reported.sources ?? []).map((s) => (
           <li key={s.url}>
@@ -275,7 +283,7 @@ function AboutModal({ onClose }: { onClose: () => void }) {
           </li>
         ))}
       </ul>
-      <p className="muted">Keyboard: Space play/pause · ←/→ one hour (Shift: one day) · [ / ] events · , / . satellite passes · 1/2/3 modes · R reset view · Esc close.</p>
+      <p className="muted">Keyboard: Space play/pause · ←/→ one hour (Shift: one day) · [ / ] events · , / . satellite passes · 1/2/3 modes · R reset view · C cinema mode · ? all shortcuts · Esc close.</p>
     </Modal>
   );
 }
@@ -448,6 +456,7 @@ function KeysModal({ onClose }: { onClose: () => void }) {
         [["F"], t("k_forecast")],
         [["D"], t("k_3d")],
         [["R"], t("k_reset")],
+        [["C"], t("k_cinema")],
         [["G"], t("k_earth")],
       ],
     ],

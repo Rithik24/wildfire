@@ -49,6 +49,7 @@ export interface HindcastPoint {
 
 export type Reply =
   | { type: "ready"; dem: boolean; fuel: boolean }
+  | { type: "dem"; dem: Float32Array }
   | { type: "forecast"; req: number; result: ForecastResult }
   | { type: "front"; req: number; result: FrontSpeed }
   | { type: "frontSeries"; req: number; t: number[]; p90: number[]; max: number[] }
@@ -144,6 +145,7 @@ async function handle(m: InitMsg | Request) {
         grid.slopeY = s.y;
       }
       reply({ type: "ready", dem: !!dem, fuel: !!grid?.fuel });
+      if (dem) reply({ type: "dem", dem }, [dem.buffer]); // the map and the drone camera use it too
     });
     return;
   }

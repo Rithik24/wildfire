@@ -1,3 +1,4 @@
+import { usePhrase } from "../phrases";
 import { useMemo } from "react";
 import { useStore, useQuantTime, type LayerId } from "../store";
 import { useT, type TKey } from "../i18n";
@@ -43,7 +44,7 @@ function LayersCard() {
   const hasLc = useStore((s) => !!s.bundle?.landcover);
   const t = useT();
   return (
-    <div className="card">
+    <div className="card" data-card="layers">
       <h3>
         <Icon name="layers" /> {t("layers")}
       </h3>
@@ -81,6 +82,7 @@ function LayersCard() {
 }
 
 function OverviewCard() {
+  const ph = usePhrase();
   const b = useStore((s) => s.bundle)!;
   const fmt = useFmt();
   const t = useT();
@@ -103,9 +105,9 @@ function OverviewCard() {
         </dd>
         {m.live && (
           <>
-            <dt>Status</dt>
+            <dt>{ph("Status")}</dt>
             <dd>
-              Burning: {fmt.num(m.live.active_24h)} fire pixels in the last 24 h · scan {m.live.updated.replace("T", " ")} UTC
+              {ph("Burning: {n} fire pixels in the last 24 h · scan {t} UTC").replace("{n}", fmt.num(m.live.active_24h)).replace("{t}", m.live.updated.replace("T", " "))}
             </dd>
           </>
         )}
@@ -169,8 +171,8 @@ function OverviewCard() {
         <dt>{t("o_method")}</dt>
         <dd>
           {m.method.scar === "s2-dnbr"
-            ? `Sentinel-2 dNBR ≥ ${m.method.dnbr_min}${m.method.nbr_post_max != null ? `, NBR ≤ ${m.method.nbr_post_max}` : ""} + VIIRS timing`
-            : `VIIRS 375 m footprints${m.live ? " (fire still burning: no final scar yet; tends to overestimate)" : ""}`}
+            ? `Sentinel-2 dNBR ≥ ${m.method.dnbr_min}${m.method.nbr_post_max != null ? `, NBR ≤ ${m.method.nbr_post_max}` : ""} + ${ph("VIIRS timing")}`
+            : `${ph("VIIRS 375 m footprints")}${m.live ? ph(" (fire still burning: no final scar yet; tends to overestimate)") : ""}`}
         </dd>
       </dl>
     </div>
@@ -178,6 +180,7 @@ function OverviewCard() {
 }
 
 function FireNowCard() {
+  const ph = usePhrase();
   const b = useStore((s) => s.bundle)!;
   const time = useQuantTime(900);
   const fmt = useFmt();
@@ -192,17 +195,17 @@ function FireNowCard() {
   const fuel = fireEnergy(b, time) * FRE_KG_PER_MJ;
   const tiles: { icon: IconName; label: string; value: string; hint?: string; prov: Prov; title?: string }[] = [
     { icon: "flame", label: t("f_burned"), value: fmt.area(area), hint: fmt.areaSecondary(area), prov: "derived" },
-    { icon: "trend", label: t("f_front"), value: fmt.area(front), hint: "last 12 h", prov: "derived" },
+    { icon: "trend", label: t("f_front"), value: fmt.area(front), hint: ph("last 12 h"), prov: "derived" },
     { icon: "gauge", label: t("f_growth"), value: `+${fmt.area(growth)}`, prov: "derived" },
-    { icon: "sat", label: t("f_detections"), value: fmt.num(i1 - i0), hint: "375 m pixels", prov: "real" },
+    { icon: "sat", label: t("f_detections"), value: fmt.num(i1 - i0), hint: ph("375 m pixels"), prov: "real" },
     { icon: "radio", label: t("f_frp"), value: lp ? `${fmt.num(lp.frp)} MW` : "—", hint: lp ? `${lp.sat} · ${fmt.time(lp.t)}` : undefined, prov: "real" },
-    { icon: "route", label: t("f_spread"), value: day && day.advance_km ? fmt.dist(day.advance_km) : "—", hint: day?.bearing != null ? `toward ${compass(day.bearing)} · ${fmt.dayShort(day.t_end - 3600)}` : "per day", prov: "derived" },
+    { icon: "route", label: t("f_spread"), value: day && day.advance_km ? fmt.dist(day.advance_km) : "—", hint: day?.bearing != null ? `${ph("toward")} ${compass(day.bearing)} · ${fmt.dayShort(day.t_end - 3600)}` : ph("per day"), prov: "derived" },
     { icon: "plume", label: t("f_plume"), value: pl ? fmt.alt(Math.round(pl.top / 50) * 50) : "—", hint: pl ? t(pl.free ? "f_plume_free" : "f_plume_cap") : undefined, prov: "model", title: pl ? `Sofiev et al. (2012) from ${fmt.num(pl.frp)} MW at ${fmt.time(pl.pass.t)}; boundary layer ≈ ${fmt.alt(Math.round(pl.abl / 50) * 50)}, so the smoke ${pl.free ? "rises above it and can travel far" : "stays inside it, near the ground"}` : undefined },
     { icon: "leaf", label: t("f_fuel"), value: fuel > 0 ? fmt.mass(fuel) : "—", hint: t("f_fuel_hint"), prov: "model", title: `∫FRP dt × ${FRE_KG_PER_MJ} kg/MJ (Wooster et al. 2005)` },
     { icon: "cloud", label: t("f_co2"), value: fuel > 0 ? fmt.mass(fuel * CO2_KG_PER_KG) : "—", prov: "model", title: `${CO2_KG_PER_KG} kg CO₂ per kg burned (Andreae 2019)` },
   ];
   return (
-    <div className="card">
+    <div className="card" data-card="now">
       <h3>
         {t("fire_now")} <span className="sub">{fmt.dateTime(time)}</span>
       </h3>
@@ -233,7 +236,7 @@ function WeatherCard() {
   const cls = fwNow ? ffwiClass(fwNow.ffwi) : null;
   const isForecast = b.weather?.forecast_from != null && time >= b.weather.forecast_from;
   return (
-    <div className="card">
+    <div className="card" data-card="weather">
       <h3>
         {t("conditions")} <span className="sub">{st ? `${st.name.split(",")[0].toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}` : ""}</span>
         <span className="right-x">
@@ -323,13 +326,14 @@ function WeatherCard() {
 }
 
 function SourcesCard() {
+  const ph = usePhrase();
   const b = useStore((s) => s.bundle)!;
   const src = b.meta.reported.sources ?? [];
   if (!src.length) return null;
   return (
     <div className="card">
       <h3>
-        <Icon name="book" /> Reported sources <Chip p="reported" />
+        <Icon name="book" /> {ph("Reported sources")} <Chip p="reported" />
       </h3>
       <ul style={{ margin: 0, paddingLeft: 16, lineHeight: 1.6, fontSize: 12.3 }}>
         {src.map((s) => (
@@ -347,6 +351,7 @@ function SourcesCard() {
 const DSTATUS: Record<string, TKey> = { standby: "status", transit: "transit", on_station: "on_station", patrol: "patrol", swap: "swap" };
 
 function DronesPanel() {
+  const ph = usePhrase();
   const b = useStore((s) => s.bundle)!;
   const time = useStore((s) => Math.floor(s.time / 60) * 60);
   const sel = useStore((s) => s.selectedDrone);
@@ -362,7 +367,7 @@ function DronesPanel() {
   const target = d?.target ? hs.find((h) => h.id === d.target) : null;
   return (
     <>
-      <div className="card">
+      <div className="card" data-card="fleet">
         <h3>
           {t("fleet")}{" "}
           <span className="sub">
@@ -390,15 +395,15 @@ function DronesPanel() {
             <Tile label={t("altitude")} value={fmt.alt(d.altAgl)} hint="AGL" />
             <Tile label={t("ground_speed")} value={fmt.speed(d.speedKmh)} />
             <Tile label={t("heading")} value={`${Math.round(d.heading)}°`} hint={compass(d.heading)} />
-            <Tile label={t("battery")} value={`${Math.round(d.battery)}%`} hint={d.battery < 30 ? "swap soon" : undefined} />
+            <Tile label={t("battery")} value={`${Math.round(d.battery)}%`} hint={d.battery < 30 ? ph("swap soon") : undefined} />
             <Tile label={t("link")} value={`${d.linkDbm}`} hint="dBm" />
-            <Tile label={t("flight_time")} value={`${Math.floor(d.flightMin / 60)}:${String(Math.floor(d.flightMin % 60)).padStart(2, "0")}`} hint="since swap" />
+            <Tile label={t("flight_time")} value={`${Math.floor(d.flightMin / 60)}:${String(Math.floor(d.flightMin % 60)).padStart(2, "0")}`} hint={ph("since swap")} />
           </div>
           <dl className="kv">
             <dt>{t("aircraft")}</dt>
-            <dd>{d.spec.model}</dd>
+            <dd>{ph(d.spec.model)}</dd>
             <dt>{t("mission")}</dt>
-            <dd>{d.mission}</dd>
+            <dd>{ph(d.mission)}</dd>
             <dt>{t("status")}</dt>
             <dd>{t(DSTATUS[d.status] ?? "status")}</dd>
             <dt>{t("target")}</dt>
@@ -412,7 +417,7 @@ function DronesPanel() {
               )}
             </dd>
             <dt>{t("sensor")}</dt>
-            <dd>{d.spec.sensor}</dd>
+            <dd>{ph(d.spec.sensor)}</dd>
             <dt>{t("position")}</dt>
             <dd className="mono">{fmtLatLon(d.pos[0], d.pos[1])}</dd>
           </dl>
@@ -433,6 +438,7 @@ function DronesPanel() {
 }
 
 function HotspotsCard() {
+  const ph = usePhrase();
   const b = useStore((s) => s.bundle)!;
   const time = useQuantTime(600);
   const sel = useStore((s) => s.selectedHotspot);
@@ -442,13 +448,13 @@ function HotspotsCard() {
   return (
     <div className="card">
       <h3>
-        {t("l_hotspots")} <span className="sub">{hs.length} active</span>
+        {t("l_hotspots")} <span className="sub">{hs.length} {ph("active")}</span>
         <span className="right-x">
           <Chip p="derived" title="VIIRS fire pixels clustered per overpass and linked between overpasses" />
         </span>
       </h3>
       <div className="list">
-        {hs.length === 0 && <p className="note">No hot spot seen by VIIRS in the last 30 h.</p>}
+        {hs.length === 0 && <p className="note">{ph("No hot spot seen by VIIRS in the last 30 h.")}</p>}
         {hs.map((h) => (
           <button
             key={h.id}
@@ -525,6 +531,7 @@ function unitIcon(u: UnitState): IconName {
 }
 
 function ResourcesPanel() {
+  const ph = usePhrase();
   const b = useStore((s) => s.bundle)!;
   const time = useStore((s) => Math.floor(s.time / 120) * 120);
   const sel = useStore((s) => s.selectedUnit);
@@ -543,7 +550,7 @@ function ResourcesPanel() {
   const chains = (f.lineKm * 1000) / 20.1168;
   return (
     <>
-      <div className="card">
+      <div className="card" data-card="units">
         <h3>
           {t("resources")} <span className="sub">{f.units.length} {t("units")}</span>
           <span className="right-x">
@@ -573,7 +580,7 @@ function ResourcesPanel() {
           </div>
         </div>
         <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
-          <span className="muted">Containment</span>
+          <span className="muted">{ph("Containment")}</span>
           <div className="bar" style={{ flex: 1, height: 6 }}>
             <i style={{ width: `${f.containment}%`, background: "var(--text)" }} />
           </div>
@@ -596,15 +603,15 @@ function ResourcesPanel() {
                   </span>
                   <span>
                     <span className="t1">
-                      {x.spec.id} <span>{x.spec.name}</span>
+                      {x.spec.id} <span>{ph(x.spec.name)}</span>
                     </span>
                     <span className="t2">
                       <span className="dot" style={{ background: statusColor(x.status) }} />
-                      {x.status}
+                      {ph(x.status)}
                     </span>
                   </span>
                   <span className="r">
-                    {x.spec.capacityGal ? fmt.volume(x.spec.capacityGal) : x.spec.crew > 2 ? `${x.spec.crew} pers` : ""}
+                    {x.spec.capacityGal ? fmt.volume(x.spec.capacityGal) : x.spec.crew > 2 ? `${x.spec.crew} ${ph("pers")}` : ""}
                   </span>
                 </button>
               ))}
@@ -615,23 +622,23 @@ function ResourcesPanel() {
       {u && (
         <div className="card">
           <h3>
-            {u.spec.id} <span className="sub">{u.spec.name}</span>
+            {u.spec.id} <span className="sub">{ph(u.spec.name)}</span>
             <span className="right-x">
               <Chip p="sim" />
             </span>
           </h3>
           <dl className="kv">
             <dt>{t("status")}</dt>
-            <dd>{u.status}</dd>
+            <dd>{ph(u.status)}</dd>
             {u.spec.capacityGal > 0 && (
               <>
-                <dt>Capacity</dt>
+                <dt>{ph("Capacity")}</dt>
                 <dd>
-                  {fmt.volume(u.spec.capacityGal)} {u.spec.agent ?? ""}
+                  {fmt.volume(u.spec.capacityGal)} {u.spec.agent ? ph(u.spec.agent) : ""}
                 </dd>
               </>
             )}
-            <dt>Crew</dt>
+            <dt>{ph("Crew")}</dt>
             <dd>{u.spec.crew}</dd>
             {u.airborne && (
               <>

@@ -1,15 +1,22 @@
 import { useEffect, useRef } from "react";
 import maplibregl, { type GeoJSONSource, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useStore, type LayerId } from "../store";
+import { useStore, type FxLevel, type LayerId } from "../store";
 import { FireCanvas } from "./fireCanvas";
 import { Scene3D, type ObjKind, type SceneFrame, type ScreenLabel } from "./scene3d";
-import { activeHotspots, cellAt, detectionRange, FRONT_WINDOW_S, gridToLngLat, plumeAt, windToward } from "../data/analytics";
+import { softwareGl } from "../lib/gl";
+import { FxContext } from "./fx/context";
+import { FireGround } from "./fx/ground";
+import { activeHotspots, areaAt, cellAt, detectionRange, FRONT_WINDOW_S, frontGeometry, gridToLngLat, plumeAt, smokeSources, windToward } from "../data/analytics";
+import type { LngLat } from "../lib/geo";
+import { phrase } from "../phrases";
 import { GridCanvas, hexRgb, ROS_STOPS } from "./overlays";
-import type { FrontSpeed } from "../model/client";
+import { spreadModel, type FrontSpeed } from "../model/client";
 import { daylight, sunPosition } from "../lib/sun";
-import { opsAt } from "../sim/ops";
+import { opsAt, type OpsFrame } from "../sim/ops";
 import { getSims } from "../sim/registry";
+import { VisualFleet } from "../sim/visual";
+import type { DroneState } from "../sim/drones";
 import { MapHud } from "../ui/MapHud";
 
 const IMAGERY = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
@@ -43,12 +50,40 @@ function baseStyle(): StyleSpecification {
 
 const RASTER_LAYERS: LayerId[] = ["imagery", "s2pre", "s2post"];
 
-function lerpColor(a: number[], b: number[], t: number) {
-  return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(",")})`;
+/** Three-stop blend: night, golden hour, day. */
+function skyColor(nightC: number[], goldC: number[], dayC: number[], day: number, gold: number) {
+  const base = nightC.map((v, i) => v + (dayC[i] - v) * day);
+  return `rgb(${base.map((v, i) => Math.round(v + (goldC[i] - v) * gold)).join(",")})`;
 }
+
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)");
 
 function emptyFC(): GeoJSON.FeatureCollection {
   return { type: "FeatureCollection", features: [] };
+}
+
+/** Draw a satellite scene with soft edges, so it melts into the basemap instead of ending in a hard line. */
+function drawFeathered(canvas: HTMLCanvasElement, img: HTMLImageElement) {
+  const W = (canvas.width = img.naturalWidth);
+  const H = (canvas.height = img.naturalHeight);
+  const g = canvas.getContext("2d")!;
+  g.drawImage(img, 0, 0);
+  const f = Math.min(W, H) * 0.06;
+  g.globalCompositeOperation = "destination-in";
+  for (const [x1, y1, len] of [
+    [W, 0, W],
+    [0, H, H],
+  ]) {
+    const grad = g.createLinearGradient(0, 0, x1, y1);
+    for (let k = 0; k <= 6; k++) {
+      const u = k / 6;
+      const a = `rgba(0,0,0,${u * u * (3 - 2 * u)})`;
+      grad.addColorStop((u * f) / len, a);
+      grad.addColorStop(1 - (u * f) / len, a);
+    }
+    g.fillStyle = grad;
+    g.fillRect(0, 0, W, H);
+  }
 }
 
 export function MapView() {
@@ -81,9 +116,18 @@ export function MapView() {
     const fcCanvas = new GridCanvas(b.arrival.width, b.arrival.height);
     const lcCanvas = b.landcover ? new GridCanvas(b.arrival.width, b.arrival.height) : null;
     let lastFcKey = "";
-    const scene = new Scene3D(b.meta.center);
+    const fx = new FxContext(b.meta.center);
+    const ground = new FireGround(fx, b);
+    const scene = new Scene3D(fx, b, ground);
     (window as unknown as { __scene: Scene3D }).__scene = scene;
     const { drones, ops } = getSims(b);
+    const fleet = new VisualFleet(b, drones, ops);
+    let disposed = false;
+    spreadModel(b).dem.then((d) => {
+      if (disposed) return;
+      scene.setDem(d);
+      frame(true);
+    });
     const labelNodes = new Map<string, HTMLDivElement>();
     let lastPaintKey = "";
     let lastDetKey = -1;
@@ -91,6 +135,7 @@ export function MapView() {
     let lastPerimKey = -1;
     let raf = 0;
     let ready = false;
+    let readyAt = 0;
     let lastT = NaN;
     let lastGeoWall = 0; // wall-clock throttle for GeoJSON uploads during playback
     let lastNightKey = -1;
@@ -113,8 +158,22 @@ export function MapView() {
       const gridCorners = b.meta.grid.corners as [[number, number], [number, number], [number, number], [number, number]];
       if (im) {
         const c = im.corners as [[number, number], [number, number], [number, number], [number, number]];
-        map.addSource("s2pre", { type: "image", url: b.base + "s2_pre.jpg" + b.version, coordinates: c });
-        map.addSource("s2post", { type: "image", url: b.base + "s2_post.jpg" + b.version, coordinates: c });
+        for (const [id, file] of [["s2pre", "s2_pre.jpg"], ["s2post", "s2_post.jpg"]] as const) {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 2;
+          map.addSource(id, { type: "canvas", canvas, coordinates: c, animate: false });
+          const img = new Image();
+          img.onload = () => {
+            if (disposed) return;
+            drawFeathered(canvas, img);
+            const src = map.getSource(id) as maplibregl.CanvasSource | undefined;
+            src?.play();
+            src?.prepare();
+            src?.pause();
+            map.triggerRepaint();
+          };
+          img.src = b.base + file + b.version;
+        }
         map.addLayer({ id: "s2pre", type: "raster", source: "s2pre", paint: { "raster-fade-duration": 0 } });
         map.addLayer({ id: "s2post", type: "raster", source: "s2post", paint: { "raster-fade-duration": 0 } });
       }
@@ -129,8 +188,10 @@ export function MapView() {
         map.addSource("landcover", { type: "canvas", canvas: lcCanvas.canvas, coordinates: gridCorners, animate: false });
         map.addLayer({ id: "landcover", type: "raster", source: "landcover", paint: { "raster-resampling": "nearest", "raster-fade-duration": 0 } });
       }
-      map.addSource("fire", { type: "canvas", canvas: fire.canvas, coordinates: gridCorners, animate: false });
-      map.addLayer({ id: "fire", type: "raster", source: "fire", paint: { "raster-resampling": "linear", "raster-fade-duration": 0 } });
+      // the fire: a shader fitted to the terrain, or a plain draped image with simple graphics
+      map.addSource("fire-raster", { type: "canvas", canvas: fire.canvas, coordinates: gridCorners, animate: false });
+      map.addLayer({ id: "fire-raster", type: "raster", source: "fire-raster", paint: { "raster-resampling": "linear", "raster-fade-duration": 0 }, layout: { visibility: "none" } });
+      map.addLayer(ground);
       map.addSource("forecast", { type: "canvas", canvas: fcCanvas.canvas, coordinates: gridCorners, animate: false });
       map.addLayer({ id: "forecast", type: "raster", source: "forecast", paint: { "raster-resampling": "nearest", "raster-fade-duration": 0 } });
 
@@ -154,46 +215,14 @@ export function MapView() {
         type: "line",
         source: "drops",
         paint: {
-          "line-color": ["case", ["==", ["get", "agent"], "retardant"], "#ff2f4f", "#4dabf7"],
-          "line-width": ["interpolate", ["exponential", 2], ["zoom"], 8, 3, 10, 6, 12, 14, 15, 60],
-          "line-opacity": ["*", 0.9, ["get", "fade"]],
-          "line-blur": ["interpolate", ["linear"], ["zoom"], 10, 1, 14, 6],
+          "line-color": ["case", ["==", ["get", "agent"], "retardant"], "#b3263c", "#a5d8ff"],
+          "line-width": ["interpolate", ["exponential", 2], ["zoom"], 8, 1.6, 10, 2.8, 12, 6, 15, 34],
+          "line-opacity": ["*", ["case", ["==", ["get", "agent"], "retardant"], 0.78, 0.6], ["get", "fade"]],
+          "line-blur": ["interpolate", ["exponential", 2], ["zoom"], 9, 0.6, 12, 2.2, 15, 11],
         },
         layout: { "line-cap": "round" },
       });
-      map.addSource("detections", { type: "geojson", data: emptyFC() });
-      map.addLayer({
-        id: "detections-glow",
-        type: "circle",
-        source: "detections",
-        paint: {
-          "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 6, 2, 10, 7, 16, 420],
-          "circle-color": ["interpolate", ["linear"], ["get", "age"], 0, "#fff3bf", 0.1, "#ffa94d", 0.5, "#e8590c"],
-          "circle-blur": 1,
-          "circle-opacity": ["interpolate", ["linear"], ["get", "age"], 0, 0.55, 0.25, 0.25, 0.5, 0],
-          "circle-pitch-alignment": "map",
-        },
-      });
-      map.addLayer({
-        id: "detections",
-        type: "circle",
-        source: "detections",
-        paint: {
-          // ~ the 375 m VIIRS footprint: radius doubles with each zoom level
-          "circle-radius": [
-            "interpolate", ["exponential", 2], ["zoom"],
-            6, 0.9,
-            9, ["*", 1.3, ["-", 1, ["*", 0.45, ["get", "age"]]]],
-            10, ["*", 2, ["-", 1, ["*", 0.5, ["get", "age"]]]],
-            16, ["*", 120, ["-", 1, ["*", 0.5, ["get", "age"]]]],
-          ],
-          "circle-color": ["interpolate", ["linear"], ["get", "age"], 0, "#ffffff", 0.1, "#ffe066", 0.3, "#ff922b", 0.6, "#e03131", 1, "#862e2e"],
-          "circle-stroke-color": "rgba(40,10,5,0.6)",
-          "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 9, 0, 13, 0.8],
-          "circle-opacity": ["interpolate", ["linear"], ["get", "age"], 0, 1, 0.5, 0.75, 1, 0.35],
-          "circle-pitch-alignment": "map",
-        },
-      });
+      // draped layers stay together, below the circles: every switch costs another terrain pass
       map.addSource("ros", { type: "geojson", data: emptyFC() });
       const rosWidth = (extra: number) => ["interpolate", ["linear"], ["zoom"], 8, 1.6 + extra, 12, 3.2 + extra, 15, 5 + extra] as unknown as number;
       map.addLayer({
@@ -214,13 +243,54 @@ export function MapView() {
         layout: { "line-cap": "round", "line-join": "round" },
       });
       map.addLayer({ id: "places", type: "raster", source: "places", paint: { "raster-opacity": 0.9 } });
+      map.addSource("detections", { type: "geojson", data: emptyFC() });
+      const age: ["get", string] = ["get", "age"];
+      // the pixel's true size on the ground, once zoomed in far enough to read it
+      map.addLayer({
+        id: "detections-foot",
+        type: "circle",
+        source: "detections",
+        minzoom: 13,
+        paint: {
+          "circle-radius": ["interpolate", ["exponential", 2], ["zoom"], 11, 3.4, 16, 108],
+          "circle-color": "#ffb35c",
+          "circle-opacity": 0,
+          "circle-stroke-color": "#ffd8a8",
+          "circle-stroke-width": 1,
+          "circle-stroke-opacity": ["interpolate", ["linear"], age, 0, 0.4, 0.5, 0.1, 1, 0.02],
+          "circle-pitch-alignment": "map",
+        },
+      });
+      map.addLayer({
+        id: "detections",
+        type: "circle",
+        source: "detections",
+        paint: {
+          "circle-radius": ["interpolate", ["exponential", 1.5], ["zoom"], 6, 0.7, 9, ["*", 1.25, ["-", 1.15, ["*", 0.5, age]]], 12, ["*", 2.6, ["-", 1.15, ["*", 0.5, age]]], 16, ["*", 9, ["-", 1.15, ["*", 0.5, age]]]],
+          "circle-color": ["interpolate", ["linear"], age, 0, "#fffdf2", 0.12, "#ffe28a", 0.35, "#ff9f43", 0.65, "#e0521c", 1, "#8c2f1b"],
+          "circle-blur": 0.35,
+          "circle-opacity": ["interpolate", ["linear"], age, 0, 1, 0.5, 0.6, 1, 0.12],
+          "circle-pitch-alignment": "map",
+        },
+      });
       map.addLayer(scene);
       scene.onLabels = applyLabels;
       ready = true;
-      // start with the attribution collapsed to its (i) button so it never covers the map controls
-      setTimeout(() => el.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show"), 50);
+      readyAt = performance.now();
+      // start with the attribution folded into its (i) button so it never covers the map controls;
+      // MapLibre unfolds it once, whenever the first credited source arrives
+      const fold = () => {
+        const box = el.current?.querySelector(".maplibregl-ctrl-attrib.maplibregl-compact-show");
+        if (!box) return;
+        box.classList.remove("maplibregl-compact-show");
+        map.off("sourcedata", later);
+      };
+      const later = () => setTimeout(fold, 0);
+      map.on("sourcedata", later);
+      later();
       applyView();
       applyLayers();
+      arrive();
       setFront(useStore.getState().front);
       frame(true);
     }
@@ -305,6 +375,15 @@ export function MapView() {
       scene.invalidateElevation();
     }
 
+    /** Settle onto the fire from higher up (a shared link brings its own camera). */
+    function arrive() {
+      if (still || !st.view3d || new URLSearchParams(location.search).has("cam")) return;
+      const fit = map.cameraForBounds(b.meta.bbox, { padding: 40 });
+      if (fit?.zoom == null) return;
+      map.jumpTo({ center: fit.center, zoom: fit.zoom - 1.1, pitch: 18, bearing: -48 });
+      map.easeTo({ center: fit.center, zoom: fit.zoom, pitch: 52, bearing: -12, duration: 3400, easing: (x) => 1 - Math.pow(1 - x, 3) });
+    }
+
     function applyLayers() {
       if (!ready) return;
       const L = useStore.getState().layers;
@@ -329,12 +408,15 @@ export function MapView() {
       vis("perimeters", L.perimeters.on);
       if (map.getLayer("perimeters")) map.setPaintProperty("perimeters", "line-opacity", L.perimeters.opacity);
       vis("detections", L.detections.on);
-      vis("detections-glow", L.detections.on);
+      vis("detections-foot", L.detections.on);
       if (map.getLayer("detections")) {
         const k = L.detections.opacity;
-        map.setPaintProperty("detections-glow", "circle-opacity", ["interpolate", ["linear"], ["get", "age"], 0, 0.55 * k, 0.25, 0.25 * k, 0.5, 0]);
-        map.setPaintProperty("detections", "circle-opacity", ["interpolate", ["linear"], ["get", "age"], 0, k, 0.5, 0.75 * k, 1, 0.35 * k]);
+        map.setPaintProperty("detections", "circle-opacity", ["interpolate", ["linear"], ["get", "age"], 0, k, 0.5, 0.6 * k, 1, 0.12 * k]);
+        map.setPaintProperty("detections-foot", "circle-stroke-opacity", ["interpolate", ["linear"], ["get", "age"], 0, 0.4 * k, 0.5, 0.1 * k, 1, 0.02 * k]);
       }
+      const simple = useStore.getState().fxLevel === "simple";
+      vis("fire", !simple);
+      vis("fire-raster", simple);
       const opsOn = L.ops.on;
       for (const id of ["containment", "containment-casing", "drops"]) vis(id, opsOn);
       vis("places", L.labels.on);
@@ -356,58 +438,144 @@ export function MapView() {
       frame(true);
     }
 
+    /* ---- effect level ---- */
+    let clock = 0;
+    let still = REDUCED.matches; // no motion of its own: repaint only when something changes
+    let slowMs = 0;
+    let ema = 16;
+    let refused = false;
+    const gl = (map.painter as unknown as { context: { gl: WebGL2RenderingContext } }).context.gl;
+    const software = softwareGl(gl);
+    const coarse = matchMedia("(pointer: coarse)").matches;
+    function applyFx() {
+      const want = useStore.getState().fx;
+      const level: FxLevel = refused ? "simple" : want !== "auto" ? want : software ? "low" : coarse ? "medium" : "high";
+      still = REDUCED.matches || level === "simple" || (software && want === "auto");
+      slowMs = 0;
+      if (useStore.getState().fxLevel !== level) useStore.getState().set({ fxLevel: level });
+      setLevel(level);
+    }
+    /** Fewer pixels is the strongest lever on a slow GPU. */
+    function setLevel(level: FxLevel) {
+      scene.level = level;
+      const cap = level === "high" ? 2 : level === "medium" ? 1.5 : 1;
+      const pr = Math.min(window.devicePixelRatio || 1, software ? 2 : cap);
+      if (Math.abs(map.getPixelRatio() - pr) > 0.01) map.setPixelRatio(pr);
+    }
+    applyFx();
+    fx.onFail = () => {
+      if (refused) return;
+      refused = true;
+      setTimeout(applyFx, 0); // not in the middle of a frame
+    };
+
+    /** Step the quality down when frames keep arriving late. */
+    function govern(dt: number) {
+      if (useStore.getState().fx !== "auto" || dt > 2500 || performance.now() - readyAt < 4000) return; // a pause or the first load, not a slow map
+      ema += (Math.min(dt, 400) - ema) * 0.06;
+      slowMs = ema > 36 ? slowMs + dt : 0;
+      if (slowMs < 2600) return;
+      slowMs = 0;
+      ema = 16;
+      const cur = useStore.getState().fxLevel;
+      if (cur === "high" || cur === "medium") {
+        const next = cur === "high" ? "medium" : "low";
+        setLevel(next);
+        useStore.getState().set({ fxLevel: next });
+      } else still = true;
+    }
+
+    /* ---- everything that depends on the instant ---- */
+    interface Base {
+      t: number;
+      drones: DroneState[];
+      ops: OpsFrame;
+      beacons: SceneFrame["beacons"];
+      smoke: SceneFrame["smoke"];
+      groundLabels: SceneFrame["groundLabels"];
+      plumeTop: number;
+      power: number;
+      wind: { toward: number; kmh: number };
+      night: number;
+    }
+    let base: Base | null = null;
+
     function frame(force = false) {
       if (!ready) return;
       const s2 = useStore.getState();
       const t = s2.time;
+      const changed = force || t !== lastT || !base;
+      const live = !still && scene.alive;
+      if (!changed && !s2.follow && !live && !ground.fading) return;
+      if (changed) {
+        lastT = t;
+        base = compute(s2, t, force);
+      }
+      compose(s2, base!);
+      map.triggerRepaint();
+    }
+
+    function compute(s2: ReturnType<typeof useStore.getState>, t: number, force: boolean): Base {
       const L = s2.layers;
       const [lon, lat] = b.meta.center;
       const day = daylight(t, lon, lat);
       const night = 1 - day;
       const sun = sunPosition(t, lon, lat);
 
-      if (!force && t === lastT && !s2.follow) return;
-      lastT = t;
-
       // basemap day/night (only when the light changes noticeably)
       const nk = Math.round(night * 40) * 1000 + Math.round(sun.azimuth / 10);
       if (force || nk !== lastNightKey) {
         lastNightKey = nk;
-        const bright = 0.32 + 0.68 * day;
+        const bright = 0.4 + 0.6 * day;
         for (const id of RASTER_LAYERS) {
           if (map.getLayer(id)) {
             map.setPaintProperty(id, "raster-brightness-max", bright);
             map.setPaintProperty(id, "raster-saturation", -0.35 * night);
           }
         }
+        if (map.getLayer("drops")) {
+          const k = 0.34 + 0.66 * day; // painted ground, not a light: it dims at night
+          const c = (r: number, g: number, bl: number) => `rgb(${Math.round(r * k)},${Math.round(g * k)},${Math.round(bl * k)})`;
+          map.setPaintProperty("drops", "line-color", ["case", ["==", ["get", "agent"], "retardant"], c(179, 38, 60), c(165, 216, 255)]);
+        }
         if (map.getLayer("hillshade")) map.setPaintProperty("hillshade", "hillshade-illumination-direction", Math.round(sun.azimuth) % 360);
+        const gold = Math.max(0, 1 - Math.abs(sun.altitude - 3) / 9) * 0.85;
         map.setSky({
-          "sky-color": lerpColor([184, 211, 234], [16, 20, 38], night),
-          "horizon-color": lerpColor([243, 230, 211], [58, 40, 52], night),
-          "fog-color": lerpColor([239, 228, 212], [30, 26, 34], night),
+          "sky-color": skyColor([10, 14, 32], [122, 128, 168], [122, 174, 222], day, gold * 0.8),
+          "horizon-color": skyColor([44, 32, 48], [255, 176, 112], [232, 232, 226], day, gold),
+          "fog-color": skyColor([24, 21, 32], [226, 160, 118], [222, 220, 212], day, gold),
         });
       }
 
-      // fire raster
+      // the fire on the ground
       const front = L.front.on ? L.front.opacity : 0;
-      const key = [Math.floor(t / 120), L.burned.on, L.burned.opacity, front, L.progression.on, L.severity.on, Math.round(night * 10)].join("|");
-      if (force || key !== lastPaintKey) {
-        lastPaintKey = key;
-        fire.paint({
-          time: t,
-          t0: b.meta.t0_epoch,
-          t1: Date.parse(b.meta.end) / 1000,
-          burned: L.burned.on ? L.burned.opacity : 0,
-          front,
-          progression: L.progression.on ? L.progression.opacity : 0,
-          severity: L.severity.on ? L.severity.opacity : 0,
-          night,
-          frontWindow: FRONT_WINDOW_S,
-        });
-        const src = map.getSource("fire") as maplibregl.CanvasSource | undefined;
-        if (src) {
-          src.play();
-          requestAnimationFrame(() => src.pause());
+      ground.state = {
+        time: t,
+        burned: L.burned.on ? L.burned.opacity : 0,
+        front,
+        progression: L.progression.on ? L.progression.opacity : 0,
+        severity: L.severity.on ? L.severity.opacity : 0,
+      };
+      if (s2.fxLevel === "simple") {
+        const key = [Math.floor(t / 120), L.burned.on, L.burned.opacity, front, L.progression.on, L.severity.on, Math.round(night * 10)].join("|");
+        if (force || key !== lastPaintKey) {
+          lastPaintKey = key;
+          fire.paint({
+            time: t,
+            t0: b.meta.t0_epoch,
+            t1: Date.parse(b.meta.end) / 1000,
+            burned: ground.state.burned,
+            front,
+            progression: ground.state.progression,
+            severity: ground.state.severity,
+            night,
+            frontWindow: FRONT_WINDOW_S,
+          });
+          const src = map.getSource("fire-raster") as maplibregl.CanvasSource | undefined;
+          if (src) {
+            src.play();
+            requestAnimationFrame(() => src.pause());
+          }
         }
       }
 
@@ -466,62 +634,40 @@ export function MapView() {
         (map.getSource("containment") as GeoJSONSource).setData(
           opsFrame.line ? { type: "Feature", geometry: { type: "LineString", coordinates: opsFrame.line }, properties: {} } : emptyFC(),
         );
-        const drops = ops.dropsUntil(t).filter((x) => t - x.t < 36 * 3600);
+        // retardant stays on the ground for a day and a half; water is gone in two hours
+        const lasts = (agent: string) => (agent === "retardant" ? 36 : 2) * 3600;
+        const drops = ops.dropsUntil(t).filter((x) => t - x.t < lasts(x.agent));
         (map.getSource("drops") as GeoJSONSource).setData({
           type: "FeatureCollection",
           features: drops.map((x) => ({
             type: "Feature",
             geometry: { type: "LineString", coordinates: x.line },
-            properties: { agent: x.agent, fade: Math.max(0.15, 1 - (t - x.t) / (36 * 3600)) },
+            properties: { agent: x.agent, fade: Math.max(0.12, 1 - (t - x.t) / lasts(x.agent)) },
           })),
         });
       }
 
-      // 3D scene frame
       const mode = s2.mode;
-      const objects: SceneFrame["objects"] = [];
       const groundLabels: SceneFrame["groundLabels"] = [];
-      const showDrones = mode === "drones" || (L.ops.on && mode !== "resources");
-      if (showDrones) {
-        for (const d of drones.all(t)) {
-          if (d.status === "standby") continue;
-          const sel = s2.selectedDrone === d.spec.id;
-          objects.push({ id: d.spec.id, kind: d.spec.kind as ObjKind, lnglat: d.pos, altAgl: d.altAgl, heading: d.heading, color: d.spec.color, selected: sel, label: d.spec.id, sublabel: d.spec.name });
-          ensureLabel(d.spec.id, d.spec.id, d.spec.name, `drone${sel ? " sel" : ""}${mode !== "drones" ? " dim" : ""}`, () => {
-            useStore.getState().set({ mode: "drones", selectedDrone: d.spec.id, cameraOpen: true });
-          });
-        }
-      }
-      if (L.ops.on && mode !== "drones") {
+      if (L.ops.on && mode === "resources") {
         for (const u of opsFrame.units) {
+          if (u.spec.group === "air") continue;
           const sel = s2.selectedUnit === u.spec.id;
-          if (u.spec.group === "air") {
-            if (!u.airborne) continue;
-            const kind: ObjKind = u.spec.kind === "heli" ? "heli" : u.spec.kind === "seat" ? "seat" : u.spec.kind === "vlat" ? "vlat" : u.spec.kind === "airattack" ? "airattack" : "tanker";
-            const color = u.spec.kind === "seat" ? "#f2c94c" : u.spec.kind === "airattack" ? "#868e96" : u.spec.kind === "heli" ? "#d9480f" : "#c92a2a";
-            objects.push({
-              id: u.spec.id, kind, lnglat: u.pos, altAgl: u.altAgl, heading: u.heading, color, selected: sel, label: u.spec.id,
-              dropping: u.status === "dropping" ? u.spec.agent : null,
-            });
-            ensureLabel(u.spec.id, u.spec.id, u.spec.name, `air${sel ? " sel" : ""}${mode !== "resources" ? " dim" : ""}`, () =>
-              useStore.getState().set({ mode: "resources", selectedUnit: u.spec.id }),
-            );
-          } else if (mode === "resources") {
-            groundLabels.push({ id: u.spec.id, lnglat: u.pos, label: u.spec.id, cls: u.spec.group });
-            ensureLabel(u.spec.id, u.spec.id, u.status === "staged" ? "staged" : u.spec.name, `ground ${u.spec.group}${sel ? " sel" : ""}`, () =>
-              useStore.getState().set({ selectedUnit: u.spec.id }),
-            );
-          }
+          groundLabels.push({ id: u.spec.id, lnglat: u.pos, label: u.spec.id, cls: u.spec.group });
+          ensureLabel(u.spec.id, u.spec.id, phrase(s2.lang, u.status === "staged" ? "staged" : u.spec.name), `ground ${u.spec.group}${sel ? " sel" : ""}`, () =>
+            useStore.getState().set({ selectedUnit: u.spec.id }),
+          );
         }
       }
       if (mode === "resources" || mode === "drones") {
         groundLabels.push({ id: "icp", lnglat: b.meta.icp.lonlat, label: "ICP", cls: "icp" });
-        ensureLabel("icp", mode === "drones" ? "Drone ops" : "ICP", b.meta.icp.name, "icp");
+        ensureLabel("icp", mode === "drones" ? phrase(s2.lang, "Drone ops") : "ICP", phrase(s2.lang, b.meta.icp.name), "icp");
         groundLabels.push({ id: "base", lnglat: b.meta.base.lonlat, label: "Air base", cls: "base" });
-        ensureLabel("base", "Air base", b.meta.base.name, "base");
+        ensureLabel("base", phrase(s2.lang, "Air base"), b.meta.base.name, "base");
       }
 
-      const hs = L.hotspots.on && mode !== "resources" ? activeHotspots(b, t).slice(0, mode === "drones" ? 12 : 8) : [];
+      const active = activeHotspots(b, t);
+      const hs = L.hotspots.on && mode !== "resources" ? active.slice(0, mode === "drones" ? 12 : 8) : [];
       const maxFrp = Math.max(1, ...hs.map((h) => h.frp));
       const beacons = hs.map((h) => {
         const sel = s2.selectedHotspot === h.id;
@@ -531,51 +677,143 @@ export function MapView() {
           id: h.id,
           lnglat: h.pos,
           strength: Math.min(1, h.frp / maxFrp),
-          color: h.status === "cooling" ? "#ffa94d" : h.status === "new" ? "#ffe066" : "#ff4d1a",
+          color: h.status === "cooling" ? "#ffa94d" : h.status === "new" ? "#ffe066" : "#ff5a1f",
           label: lbl ? h.id : undefined,
           selected: sel,
         };
       });
 
-      const wind = windToward(b, t);
-      const smokeSrc = L.smoke.on ? activeHotspots(b, t).slice(0, 10).map((h) => ({ lnglat: h.pos, strength: Math.min(1, Math.sqrt(h.frp / maxFrp)) })) : [];
+      const pl = plumeAt(b, t);
       scene.setSun(sun.azimuth, sun.altitude, night);
-      scene.frame = {
-        time: t,
-        objects,
+      return {
+        t,
+        drones: mode === "drones" || (L.ops.on && mode !== "resources") ? drones.all(t).filter((d) => d.status !== "standby") : [],
+        ops: opsFrame,
         beacons,
-        smoke: smokeSrc,
-        smokeOpacity: L.smoke.on ? L.smoke.opacity : 0,
-        plumeTop: plumeAt(b, t)?.top ?? 0,
-        windToward: wind.toward,
-        windKmh: wind.kmh,
-        night,
+        smoke: L.smoke.on ? smokeSources(b, t).map((p) => ({ lnglat: p.pos, strength: p.strength })) : [],
         groundLabels,
+        plumeTop: pl?.top ?? 0,
+        power: pl?.frp ?? 0,
+        wind: windToward(b, t),
+        night,
+      };
+    }
+
+    /** The parts that move between instants: aircraft, drones, drops, camera. */
+    function compose(s2: ReturnType<typeof useStore.getState>, bs: Base) {
+      const mode = s2.mode;
+      const L = s2.layers;
+      const objects: SceneFrame["objects"] = [];
+      fleet.begin(clock, s2.playing && !still, s2.speed);
+      for (const d of bs.drones) {
+        const sel = s2.selectedDrone === d.spec.id && mode === "drones";
+        const v = fleet.drone(d, bs.t);
+        if (!v.visible) continue;
+        objects.push({
+          id: d.spec.id, kind: d.spec.kind as ObjKind, lnglat: v.pos, altAgl: v.alt, heading: v.heading, roll: v.roll, color: d.spec.color, selected: sel, trail: v.trail,
+          target: mode === "drones" && d.targetPos && d.status !== "transit" ? d.targetPos : null,
+          targetRadius: d.spec.orbitM * 0.42,
+        });
+        ensureLabel(d.spec.id, d.spec.id, d.spec.name, `drone${sel ? " sel" : ""}${mode !== "drones" ? " dim" : ""}`, () => {
+          useStore.getState().set({ mode: "drones", selectedDrone: d.spec.id, cameraOpen: true });
+        });
+      }
+      const airOn = L.ops.on && mode !== "drones";
+      if (airOn) {
+        for (const u of bs.ops.units) {
+          if (u.spec.group !== "air") continue;
+          const v = fleet.aircraft(u, bs.t, clock);
+          if (!v.visible) continue;
+          const sel = s2.selectedUnit === u.spec.id;
+          const kind: ObjKind = u.spec.kind === "heli" ? "heli" : u.spec.kind === "seat" ? "seat" : u.spec.kind === "vlat" ? "vlat" : u.spec.kind === "airattack" ? "airattack" : "tanker";
+          const color = u.spec.kind === "seat" ? "#f2c94c" : u.spec.kind === "airattack" ? "#4dabf7" : u.spec.kind === "heli" ? "#d9480f" : "#e8590c";
+          objects.push({ id: u.spec.id, kind, lnglat: v.pos, altAgl: v.alt, heading: v.heading, roll: v.roll, color, selected: sel, trail: v.trail });
+          ensureLabel(u.spec.id, u.spec.id, phrase(s2.lang, u.spec.name), `air${sel ? " sel" : ""}${mode !== "resources" ? " dim" : ""}`, () =>
+            useStore.getState().set({ mode: "resources", selectedUnit: u.spec.id }),
+          );
+        }
+      }
+      scene.frame = {
+        time: bs.t,
+        clock,
+        playing: s2.playing || s2.recording != null,
+        objects,
+        beacons: bs.beacons,
+        drops: airOn ? fleet.stillDrops(bs.ops.units, bs.t) : [],
+        smoke: bs.smoke,
+        smokeOpacity: L.smoke.on ? L.smoke.opacity : 0,
+        plumeTop: bs.plumeTop,
+        power: bs.power,
+        front: ground.state.front,
+        windToward: bs.wind.toward,
+        windKmh: bs.wind.kmh,
+        night: bs.night,
+        groundLabels: bs.groundLabels,
       };
 
       // follow / chase / ride-along camera
       const fol = s2.follow;
       if (fol) {
-        const o = objects.find((x) => x.id === fol) ?? null;
-        const gu = opsFrame.units.find((u) => u.spec.id === fol);
-        const target = o?.lnglat ?? gu?.pos;
+        const target = objects.find((x) => x.id === fol)?.lnglat ?? bs.ops.units.find((u) => u.spec.id === fol)?.pos;
         if (target) {
           const c = map.getCenter();
           const k = 0.12;
           map.jumpTo({ center: [c.lng + (target[0] - c.lng) * k, c.lat + (target[1] - c.lat) * k] });
         }
       }
-      map.triggerRepaint();
     }
 
-    const loop = () => {
-      if (!useStore.getState().globe) frame(); // idle behind the Earth view
+    /** Cinema mode: circle the fire slowly, lean toward its head, and pull back as it grows. */
+    let aim: { at: LngLat; zoom: number } | null = null;
+    let aimAt = 0;
+    let handsOn = -1e9; // the viewer took the camera: leave it alone for a while
+    function dolly(dt: number, now: number) {
+      if (now - handsOn < 5000) return;
+      if (!aim || now - aimAt > 500) {
+        aimAt = now;
+        const t = useStore.getState().time;
+        const ha = Math.max(400, areaAt(b, t));
+        const head = frontGeometry(b, t).head ?? b.meta.center;
+        const c = b.meta.center;
+        aim = { at: [c[0] + (head[0] - c[0]) * 0.65, c[1] + (head[1] - c[1]) * 0.65], zoom: Math.min(13.2, 13.1 - Math.log2(Math.max(1, ha / 1500)) / 2) };
+      }
+      const k = 1 - Math.exp(-dt * 0.5);
+      const c = map.getCenter();
+      map.jumpTo({
+        center: [c.lng + (aim.at[0] - c.lng) * k, c.lat + (aim.at[1] - c.lat) * k],
+        zoom: map.getZoom() + (aim.zoom - map.getZoom()) * k,
+        pitch: map.getPitch() + (64 - map.getPitch()) * k,
+        bearing: map.getBearing() + (REDUCED.matches ? 0 : dt * 1.7),
+      });
+    }
+    for (const ev of ["mousedown", "touchstart", "wheel"] as const) map.on(ev, () => (handsOn = performance.now()));
+
+    let lastWall = performance.now();
+    let lastPaint = 0;
+    const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
+      const dt = now - lastWall;
+      lastWall = now;
+      const s = useStore.getState();
+      if (s.globe || !ready) return; // idle behind the Earth view
+      const busy = s.playing || s.recording != null || map.isMoving() || !!s.follow || s.cinema;
+      // flames and smoke alone are fine at 30 frames a second, and kinder to batteries
+      if (!busy && s.time === lastT && now - lastPaint < 31) return;
+      const since = (now - (lastPaint || now)) / 1000;
+      const step = Math.min(0.1, since);
+      if (!still || s.playing || s.recording != null) clock += step;
+      if (!still) govern(busy ? dt : Math.max(16, now - lastPaint - 16));
+      lastPaint = now;
+      if (s.cinema) dolly(Math.min(0.5, since), now);
+      frame();
     };
     raf = requestAnimationFrame(loop);
 
     // hover readout
     let hoverT = 0;
+    map.on("data", (e) => {
+      if ((e as { sourceId?: string }).sourceId === "dem" && ready) fx.refreshDepth(); // new elevations: the ground pass must see them
+    });
     map.on("mousemove", (ev) => {
       const now = performance.now();
       if (now - hoverT < 40) return;
@@ -608,7 +846,12 @@ export function MapView() {
           map.flyTo({ center: c.center ?? map.getCenter(), zoom: c.zoom ?? map.getZoom(), pitch: c.pitch ?? map.getPitch(), bearing: c.bearing ?? map.getBearing(), duration: c.duration ?? 1600, essential: true });
         }
       }
-      if (s.theme !== p.theme) frame(true);
+      if (s.theme !== p.theme || s.lang !== p.lang) frame(true);
+      if (s.fx !== p.fx) applyFx();
+      if (s.fxLevel !== p.fxLevel) {
+        setLevel(s.fxLevel);
+        applyLayers();
+      }
       if (s.forecast !== p.forecast || s.forecastView !== p.forecastView) {
         lastFcKey = "";
         frame(true);
@@ -652,6 +895,7 @@ export function MapView() {
     ro.observe(el.current);
 
     return () => {
+      disposed = true;
       cancelAnimationFrame(raf);
       unsub();
       ro.disconnect();

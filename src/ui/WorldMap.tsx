@@ -1,3 +1,4 @@
+import { usePhrase } from "../phrases";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IncidentIndexItem, WorldFires } from "../data/types";
 import { loadLand, loadWorld } from "../data/load";
@@ -23,6 +24,7 @@ export function WorldMap({
   current: string | null;
   onPick: (id: string) => void;
 }) {
+  const ph = usePhrase();
   const [ref, { w }] = useSize<HTMLDivElement>();
   const cv = useRef<HTMLCanvasElement>(null);
   const [world, setWorld] = useState<WorldFires | null>(null);
@@ -97,8 +99,8 @@ export function WorldMap({
         })}
       {world && (
         <div className="wm-legend">
-          <span className="wm-dot" /> {world.pixels_48h.toLocaleString()} VIIRS fire pixels in the last 48 h · updated {world.updated.replace("T", " ")} UTC
-          <span className="wm-pin live static" /> burning now <span className="wm-pin static" /> archive
+          <span className="wm-dot" /> {world.pixels_48h.toLocaleString()} {ph("VIIRS fire pixels in the last 48 h · updated")} {world.updated.replace("T", " ")} UTC
+          <span className="wm-pin live static" /> {ph("burning now")} <span className="wm-pin static" /> {ph("archive")}
         </div>
       )}
     </div>

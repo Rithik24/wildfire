@@ -36,6 +36,16 @@ export async function loadLand(): Promise<{ rings: [number, number][][] }> {
   return json(DATA + "world-land.json");
 }
 
+/** Populated places for the night side of the Earth view (pipeline/make_cities.py). */
+export async function loadCities(): Promise<ArrayBuffer | null> {
+  try {
+    const r = await fetch(DATA + "cities.bin");
+    return r.ok ? await r.arrayBuffer() : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Decode arrival.png: R,G = uint16 arrival step since t0 (65535 = never), B = dNBR or FRP class. */
 async function loadArrival(url: string, meta: IncidentMeta): Promise<Arrival> {
   const img = new Image();

@@ -25,6 +25,21 @@ export type LayerId =
   | "ros"
   | "landcover";
 
+/** Map effects: "auto" starts high and steps down until the map runs smoothly. */
+export type FxSetting = "auto" | "high" | "medium" | "low" | "simple";
+export type FxLevel = Exclude<FxSetting, "auto">;
+
+function savedFx(): FxSetting {
+  const url = new URLSearchParams(location.search).get("fx");
+  let v = url;
+  try {
+    v ??= localStorage.getItem("emberline.fx");
+  } catch {
+    /* storage can be blocked */
+  }
+  return v === "high" || v === "medium" || v === "low" || v === "simple" ? v : "auto";
+}
+
 export interface LayerState {
   on: boolean;
   opacity: number;
@@ -125,6 +140,9 @@ interface State {
   tz: "local" | "utc";
   lang: Lang;
   theme: "light" | "dark";
+  fx: FxSetting;
+  /** what the map is drawing with right now */
+  fxLevel: FxLevel;
 
   hover: Hover | null;
   toast: string | null;
@@ -133,7 +151,13 @@ interface State {
   recording: number | null;
   /** the Earth view: every fire on the planet over the scan window */
   globe: boolean;
+  /** chapter of the current fire's story */
   tour: number | null;
+  /** stop of the newcomer tour */
+  guide: number | null;
+  welcome: boolean;
+  /** cinema mode: interface hidden, slow camera orbit */
+  cinema: boolean;
   sheetOpen: boolean;
   camera: CameraRequest | null;
 
@@ -184,6 +208,8 @@ export const useStore = create<State>((set, get) => ({
   tz: "local",
   lang: "en",
   theme: "light",
+  fx: savedFx(),
+  fxLevel: "high",
 
   hover: null,
   toast: null,
@@ -191,6 +217,9 @@ export const useStore = create<State>((set, get) => ({
   recording: null,
   globe: false,
   tour: null,
+  guide: null,
+  welcome: false,
+  cinema: false,
   sheetOpen: false,
   camera: null,
 

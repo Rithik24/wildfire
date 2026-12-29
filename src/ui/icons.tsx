@@ -22,6 +22,7 @@ const P: Record<string, string> = {
   chev: "M6 9l6 6 6-6",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M21 21l-5-5",
   download: "M12 3v12M7 10l5 5 5-5M4 20h16",
+  film: "M3 4h18v16H3zM7.5 4v16M16.5 4v16M3 9.3h4.5M3 14.7h4.5M16.5 9.3H21M16.5 14.7H21",
   more: "M12 6h.01M12 12h.01M12 18h.01",
   x: "M6 6l12 12M18 6 6 18",
   max: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5",

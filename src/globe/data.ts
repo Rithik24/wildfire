@@ -108,7 +108,7 @@ export function loadGlobe(worldPath: string): Promise<GlobeData> {
  * Night side of the Earth at epoch t as an RGBA image in Web Mercator rows (the projection
  * MapLibre maps image sources in), darkening through civil and nautical twilight.
  */
-export function paintNight(cv: HTMLCanvasElement, t: number, alpha = 0.62) {
+export function paintNight(cv: HTMLCanvasElement, t: number, alpha = 0.74) {
   const W = cv.width;
   const H = cv.height;
   const ctx = cv.getContext("2d")!;

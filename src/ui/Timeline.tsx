@@ -1,3 +1,4 @@
+import { usePhrase } from "../phrases";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore, timeRange } from "../store";
 import { useFmt } from "../lib/format";
@@ -19,9 +20,11 @@ export function Timeline() {
   const fc = useStore((s) => s.forecast);
   const fmt = useFmt();
   const t = useT();
+  const w = usePhrase();
   const [t0, t1] = timeRange(b);
   const trackRef = useRef<HTMLDivElement>(null);
-  const events = useMemo(() => eventsForMode(b, mode, lang), [b, mode, lang]);
+  // a report published after the last satellite pass stays in the list but has no place on the line
+  const events = useMemo(() => eventsForMode(b, mode, lang).filter((e) => e.t >= t0 && e.t <= t1), [b, mode, lang, t0, t1]);
 
   const nights = useMemo(() => nightIntervals(t0, t1, b.meta.center[0], b.meta.center[1]), [b, t0, t1]);
   const hist = useMemo(() => {
@@ -52,8 +55,9 @@ export function Timeline() {
     ro.observe(trackRef.current);
     return () => ro.disconnect();
   }, []);
-  // ~46 px per day label
-  const labelEvery = Math.max(1, Math.ceil((days.length * 46) / Math.max(trackW, 1)));
+  // as many day labels as fit, whatever the language makes of "Jan 8"
+  const labelW = days.length ? Math.max(...days.map((d) => fmt.dayShort(d + 3600).length)) * 5.8 + 12 : 46;
+  const labelEvery = Math.max(1, Math.ceil((days.length * labelW) / Math.max(trackW, 1)));
 
   const seek = (clientX: number) => {
     const r = trackRef.current!.getBoundingClientRect();
@@ -97,7 +101,7 @@ export function Timeline() {
       <div className="tl-head">
         <b>{t("timeline")}</b>
         <span>
-          {fmt.tzLabel} · VIIRS 375 m · {passes.length} passes with fire
+          {fmt.tzLabel} · VIIRS 375 m · {passes.length} {w("passes with fire")}
         </span>
         <span className="range">
           {fmt.date(t0)} – {fmt.date(t1)}
@@ -187,7 +191,7 @@ export function Timeline() {
             <circle cx={`${f(time)}%`} cy={23} r={2.5} fill="var(--text)" />
           </g>
         </svg>
-        <div className="playhead-tag" style={{ left: `${f(time)}%` }}>
+        <div className="playhead-tag" style={{ left: `clamp(58px, ${f(time)}%, calc(100% - 58px))` }}>
           {fmt.dateTime(time)}
         </div>
       </div>
@@ -196,7 +200,7 @@ export function Timeline() {
           <svg width="10" height="10">
             <rect width="10" height="10" fill="var(--night)" stroke="var(--line-2)" />
           </svg>{" "}
-          night
+          {w("night")}
         </span>
       </div>
     </div>

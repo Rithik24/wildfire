@@ -24,6 +24,7 @@ export function ExportMenu() {
   };
   return (
     <Dropdown
+      guide="share"
       align="right"
       button={
         <>

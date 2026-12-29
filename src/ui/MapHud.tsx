@@ -1,3 +1,5 @@
+import { usePhrase } from "../phrases";
+import { startCinema } from "./Cinema";
 import { useEffect, useState, type RefObject } from "react";
 import type maplibregl from "maplibre-gl";
 import { useStore, useQuantTime } from "../store";
@@ -19,6 +21,7 @@ export function MapHud({ mapRef }: { mapRef: RefObject<maplibregl.Map | null> })
   const time = useQuantTime(600);
   const fmt = useFmt();
   const t = useT();
+  const w_ = usePhrase();
   const [bearing, setBearing] = useState(0);
   const [pitch, setPitch] = useState(0);
 
@@ -47,8 +50,8 @@ export function MapHud({ mapRef }: { mapRef: RefObject<maplibregl.Map | null> })
       <div className="hud tl">
         <button
           className="hud-box compass"
-          title="Reset north"
-          aria-label="Reset north"
+          title={w_("Reset north")}
+          aria-label={w_("Reset north")}
           onClick={() => mapRef.current?.easeTo({ bearing: 0, duration: 600 })}
         >
           <svg width="30" height="30" viewBox="0 0 30 30" style={{ transform: `rotate(${-bearing}deg) rotateX(${pitch * 0.6}deg)` }}>
@@ -75,7 +78,7 @@ export function MapHud({ mapRef }: { mapRef: RefObject<maplibregl.Map | null> })
         )}
         <div className="hud-box daynight" title={`Sun ${sun.altitude.toFixed(0)}° above horizon`}>
           <Icon name={isNight ? "moon" : "sun"} size={14} />
-          {isNight ? "Night" : "Day"} · {fmt.time(time)}
+          {w_(isNight ? "Night" : "Day")} · {fmt.time(time)}
         </div>
         {(layers.progression.on || layers.severity.on) && (
           <div className="hud-box legend">
@@ -116,10 +119,10 @@ export function MapHud({ mapRef }: { mapRef: RefObject<maplibregl.Map | null> })
           </button>
         </div>
         <div className="hud-box hud-btns">
-          <button aria-label="Zoom out" onClick={() => mapRef.current?.zoomOut()}>
+          <button aria-label={t("zoom_out")} title={t("zoom_out")} onClick={() => mapRef.current?.zoomOut()}>
             −
           </button>
-          <button aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn()}>
+          <button aria-label={t("zoom_in")} title={t("zoom_in")} onClick={() => mapRef.current?.zoomIn()}>
             +
           </button>
         </div>
@@ -134,9 +137,12 @@ export function MapHud({ mapRef }: { mapRef: RefObject<maplibregl.Map | null> })
           >
             <Icon name="target" size={15} />
           </button>
+          <button aria-label={t("cinema")} title={`${t("cinema")} (C)`} onClick={startCinema} data-action="cinema">
+            <Icon name="film" size={15} />
+          </button>
           <button
-            aria-label="Fullscreen"
-            title="Fullscreen"
+            aria-label={t("fullscreen")}
+            title={t("fullscreen")}
             onClick={() => {
               if (document.fullscreenElement) document.exitFullscreen();
               else document.documentElement.requestFullscreen?.();

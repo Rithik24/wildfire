@@ -48,6 +48,17 @@ await set({ mode: "incident", theme: "dark" });
 await page.waitForTimeout(800);
 await audit("replay, dark theme");
 await set({ theme: "light" });
+await set({ welcome: true });
+await page.waitForTimeout(1000);
+await audit("welcome");
+await set({ welcome: false, guide: 5 });
+await page.waitForTimeout(1600);
+await audit("newcomer tour");
+await set({ guide: null, sheetOpen: false });
+await set({ cinema: true });
+await page.waitForTimeout(1500);
+await audit("cinema mode");
+await set({ cinema: false });
 for (const panel of ["incidents", "fires", "about", "keys"]) {
   await set({ panel });
   await page.waitForTimeout(1000);

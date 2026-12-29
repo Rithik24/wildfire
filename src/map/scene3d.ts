@@ -1,50 +1,69 @@
-// three.js custom layer: aircraft, drones, hot-spot beacons, smoke plumes and drop curtains,
-// rendered in MapLibre's camera so they sit on the 3D terrain. Positions are given in lon/lat +
-// metres above ground; the layer resolves ground elevation itself.
+// Everything above the ground, rendered in MapLibre's camera: flames and embers, smoke, aircraft
+// and drones with their shadows, trails and sensor cones, hot-spot markers and drops. Smoke and
+// glow go through offscreen targets (see fx/post.ts); the ground itself is fx/ground.ts.
 
 import * as THREE from "three";
-import maplibregl, { type CustomLayerInterface, type CustomRenderMethodInput, type Map as MlMap } from "maplibre-gl";
+import type { CustomLayerInterface, CustomRenderMethodInput, Map as MlMap } from "maplibre-gl";
+import type { IncidentBundle } from "../data/types";
+import { gridToLngLat, lngLatToGrid } from "../data/analytics";
+import type { Drop3D, TrailPoint } from "../sim/visual";
+import type { FxContext, FxLevel } from "./fx/context";
+import type { FireGround } from "./fx/ground";
+import { blank } from "./fx/ground";
+import { Flames } from "./fx/flames";
+import { Smoke } from "./fx/smoke";
+import { Post } from "./fx/post";
+import { Cones, DOT, MIST, RING, SHADOW, SHAFT, Sprites, Trails } from "./fx/sprites";
+import { buildModel, spin, type ObjKind } from "./fx/models";
 
-export type ObjKind = "quad" | "hexa" | "vtol" | "tanker" | "seat" | "heli" | "airattack" | "vlat";
+export type { ObjKind } from "./fx/models";
+
+type LL = [number, number];
+type RGB = [number, number, number];
 
 export interface SceneObject {
   id: string;
   kind: ObjKind;
-  lnglat: [number, number];
+  lnglat: LL;
   altAgl: number;
   heading: number;
+  roll: number;
   color: string;
   selected: boolean;
-  label: string;
-  sublabel?: string;
-  dropping?: "retardant" | "water" | null;
+  trail: TrailPoint[];
+  /** ground point a drone's sensor is on */
+  target?: LL | null;
+  targetRadius?: number;
 }
 
 export interface Beacon {
   id: string;
-  lnglat: [number, number];
+  lnglat: LL;
   strength: number; // 0..1
   color: string;
   label?: string;
   selected?: boolean;
 }
 
-export interface SmokeSource {
-  lnglat: [number, number];
-  strength: number; // 0..1
-}
-
 export interface SceneFrame {
   time: number;
+  /** animation clock, s; constant when motion is off */
+  clock: number;
+  playing: boolean;
   objects: SceneObject[];
   beacons: Beacon[];
-  smoke: SmokeSource[];
+  drops: Drop3D[];
+  smoke: { lnglat: LL; strength: number }[];
   smokeOpacity: number;
-  plumeTop: number; // modelled smoke column top, m above ground
+  /** modelled smoke column top, m above ground */
+  plumeTop: number;
+  /** summed fire power, MW */
+  power: number;
+  front: number;
   windToward: number; // deg
   windKmh: number;
   night: number;
-  groundLabels: { id: string; lnglat: [number, number]; label: string; cls: string }[];
+  groundLabels: { id: string; lnglat: LL; label: string; cls: string }[];
 }
 
 export interface ScreenLabel {
@@ -54,153 +73,31 @@ export interface ScreenLabel {
   visible: boolean;
 }
 
-const SMOKE_PER_SOURCE = 90;
-const MAX_SOURCES = 10;
-const CURTAIN_PER_AIRCRAFT = 70;
-
-function mat(color: string, emissive = 0) {
-  return new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.15, emissive: color, emissiveIntensity: emissive });
+interface Tuning {
+  flames: number;
+  smoke: number;
+  smokeScale: number;
+  glow: boolean;
+  shade: boolean;
+  embers: boolean;
+  detail: number;
 }
 
-function buildModel(kind: ObjKind, color: string): THREE.Group {
-  const g = new THREE.Group();
-  const body = mat(color, 0.15);
-  const dark = mat("#2b2f36");
-  const light = mat("#f1f3f5");
-  const rotor = new THREE.MeshBasicMaterial({ color: "#dee2e6", transparent: true, opacity: 0.35, side: THREE.DoubleSide });
-  if (kind === "quad" || kind === "hexa") {
-    const arms = kind === "hexa" ? 6 : 4;
-    g.add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.16), body));
-    for (let i = 0; i < arms; i++) {
-      const a = (i / arms) * Math.PI * 2 + Math.PI / arms;
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 0.05), dark);
-      arm.position.set(Math.cos(a) * 0.31, Math.sin(a) * 0.31, 0.04);
-      arm.rotation.z = a;
-      g.add(arm);
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.2, 18), rotor);
-      disc.position.set(Math.cos(a) * 0.6, Math.sin(a) * 0.6, 0.1);
-      g.add(disc);
-      const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 8), dark);
-      motor.rotation.x = Math.PI / 2;
-      motor.position.set(Math.cos(a) * 0.6, Math.sin(a) * 0.6, 0.06);
-      g.add(motor);
-    }
-    const cam = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), dark);
-    cam.position.set(0, 0.16, -0.1);
-    g.add(cam);
-  } else if (kind === "heli") {
-    const fus = new THREE.Mesh(new THREE.SphereGeometry(0.35, 16, 12), body);
-    fus.scale.set(0.75, 1.4, 0.7);
-    g.add(fus);
-    const boom = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.1, 0.1), body);
-    boom.position.set(0, -0.95, 0.08);
-    g.add(boom);
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.3), body);
-    fin.position.set(0, -1.45, 0.22);
-    g.add(fin);
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.95, 28), rotor);
-    disc.position.set(0, 0, 0.36);
-    g.add(disc);
-    const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.07, 0.16, 10), mat("#e8590c"));
-    bucket.rotation.x = Math.PI / 2;
-    bucket.position.set(0, 0, -0.75);
-    g.add(bucket);
-  } else {
-    // fixed wing: tankers, SEATs, air attack, VTOL survey drones
-    const isDrone = kind === "vtol";
-    const len = kind === "vlat" ? 1.9 : kind === "tanker" ? 1.6 : 1.2;
-    const span = kind === "vlat" ? 1.85 : kind === "tanker" ? 1.75 : isDrone ? 1.6 : 1.3;
-    const fus = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.07, len, 12), isDrone ? light : body);
-    g.add(fus); // cylinder axis = local Y = forward
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.22, 12), isDrone ? light : body);
-    nose.position.y = len / 2 + 0.11;
-    g.add(nose);
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(span, 0.24, 0.035), isDrone ? body : light);
-    wing.position.set(0, len * 0.08, kind === "seat" || isDrone ? 0.07 : -0.02);
-    g.add(wing);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(span * 0.36, 0.14, 0.03), isDrone ? body : light);
-    tail.position.set(0, -len / 2 + 0.08, 0.02);
-    g.add(tail);
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.18, 0.26), body);
-    fin.position.set(0, -len / 2 + 0.08, 0.15);
-    g.add(fin);
-    if (kind === "tanker" || kind === "vlat") {
-      for (const side of [-1, 1]) {
-        const eng = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.22, 10), dark);
-        eng.position.set(side * span * 0.25, len * 0.14, -0.07);
-        g.add(eng);
-      }
-      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.093, 0.093, len * 0.25, 12), light);
-      stripe.position.y = -len * 0.12;
-      g.add(stripe);
-    }
-    if (isDrone) {
-      for (const side of [-1, 1]) {
-        const boom = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.9, 0.04), dark);
-        boom.position.set(side * 0.42, 0.05, 0.05);
-        g.add(boom);
-        for (const fy of [-0.3, 0.42]) {
-          const d = new THREE.Mesh(new THREE.CircleGeometry(0.13, 14), rotor);
-          d.position.set(side * 0.42, fy, 0.1);
-          g.add(d);
-        }
-      }
-    }
-  }
-  return g;
-}
+export const TUNING: Record<Exclude<FxLevel, "simple">, Tuning> = {
+  high: { flames: 1400, smoke: 1300, smokeScale: 2, glow: true, shade: true, embers: true, detail: 1 },
+  medium: { flames: 700, smoke: 620, smokeScale: 2.5, glow: true, shade: true, embers: true, detail: 1 },
+  low: { flames: 320, smoke: 260, smokeScale: 4, glow: false, shade: false, embers: false, detail: 0 },
+};
 
-const smokeVS = /* glsl */ `
-  attribute float aSize;
-  attribute float aAlpha;
-  attribute vec3 aColor;
-  uniform float uPxPerM;
-  uniform float uFocal;
-  varying float vAlpha;
-  varying vec3 vColor;
-  void main() {
-    vec4 p = projectionMatrix * vec4(position, 1.0);
-    gl_Position = p;
-    gl_PointSize = clamp(aSize * uPxPerM * uFocal / max(p.w, 1e-6), 1.0, 380.0);
-    vAlpha = aAlpha;
-    vColor = aColor;
-  }
-`;
+const rgb = (hex: string): RGB => {
+  const n = parseInt(hex.slice(1), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+};
 
-const smokeFS = /* glsl */ `
-  varying float vAlpha;
-  varying vec3 vColor;
-  void main() {
-    vec2 c = gl_PointCoord - 0.5;
-    float d = dot(c, c) * 4.0;
-    if (d > 1.0) discard;
-    float a = (1.0 - d) * (1.0 - d) * vAlpha;
-    gl_FragColor = vec4(vColor, a);
-  }
-`;
-
-function particles(n: number, blending: THREE.Blending) {
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-  geo.setAttribute("aSize", new THREE.BufferAttribute(new Float32Array(n), 1));
-  geo.setAttribute("aAlpha", new THREE.BufferAttribute(new Float32Array(n), 1));
-  geo.setAttribute("aColor", new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-  const m = new THREE.ShaderMaterial({
-    vertexShader: smokeVS,
-    fragmentShader: smokeFS,
-    uniforms: { uPxPerM: { value: 1 }, uFocal: { value: 1 } },
-    transparent: true,
-    depthWrite: false,
-    blending,
-  });
-  const pts = new THREE.Points(geo, m);
-  pts.frustumCulled = false;
-  return pts;
-}
-
-function hash(i: number): number {
-  const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
-  return x - Math.floor(x);
+function phase(id: string): number {
+  let h = 7;
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 9973;
+  return h / 9973;
 }
 
 export class Scene3D implements CustomLayerInterface {
@@ -208,269 +105,337 @@ export class Scene3D implements CustomLayerInterface {
   type = "custom" as const;
   renderingMode = "3d" as const;
 
-  private map!: MlMap;
-  private renderer!: THREE.WebGLRenderer;
-  private scene = new THREE.Scene();
-  private camera = new THREE.Camera();
-  private originMc: maplibregl.MercatorCoordinate;
-  private s: number; // mercator units per metre at origin
-  private models = new Map<string, THREE.Group>();
-  private beacons = new Map<string, THREE.Group>();
-  private smoke = particles(SMOKE_PER_SOURCE * MAX_SOURCES, THREE.NormalBlending);
-  private curtain = particles(CURTAIN_PER_AIRCRAFT * 8, THREE.NormalBlending);
-  private embers = particles(SMOKE_PER_SOURCE * MAX_SOURCES / 2, THREE.AdditiveBlending);
-  private sun = new THREE.DirectionalLight("#fff4e0", 2.2);
-  private hemi = new THREE.HemisphereLight("#dfe9f5", "#5a4632", 1.1);
-  private modelMatrix = new THREE.Matrix4();
-  private elevCache = new Map<string, number>();
   frame: SceneFrame | null = null;
   onLabels: ((labels: ScreenLabel[]) => void) | null = null;
-  private labelBuf: ScreenLabel[] = [];
+  level: FxLevel = "high";
 
-  constructor(center: [number, number]) {
-    this.originMc = maplibregl.MercatorCoordinate.fromLngLat(center, 0);
-    this.s = this.originMc.meterInMercatorCoordinateUnits();
-    this.modelMatrix
-      .makeTranslation(this.originMc.x, this.originMc.y, 0)
-      .scale(new THREE.Vector3(this.s, -this.s, this.s));
-    this.scene.add(this.hemi, this.sun, this.smoke, this.embers, this.curtain);
-    this.sun.position.set(0.4, -0.6, 1);
+  private map!: MlMap;
+  private scene = new THREE.Scene();
+  private camera = new THREE.Camera();
+  private models = new Map<string, THREE.Group>();
+  private sun = new THREE.DirectionalLight("#fff4e0", 2.4);
+  private hemi = new THREE.HemisphereLight("#dfe9f5", "#6b533a", 1.3);
+  private flames: Flames;
+  private smoke!: Smoke;
+  private post!: Post;
+  private under!: Sprites;
+  private over!: Sprites;
+  private spray!: Sprites;
+  private trails!: Trails;
+  private cones!: Cones;
+  private elevCache = new Map<number, number>();
+  private dem: Float32Array | null = null;
+  private labelBuf: ScreenLabel[] = [];
+  private smokeOn = false;
+  private W: number;
+  private H: number;
+
+  constructor(
+    private ctx: FxContext,
+    private b: IncidentBundle,
+    private groundLayer: FireGround,
+  ) {
+    this.W = b.arrival.width;
+    this.H = b.arrival.height;
+    this.flames = new Flames(
+      ctx,
+      b,
+      groundLayer.field,
+      (gx, gy) => {
+        const p = ctx.local(gridToLngLat(b, gx, gy), 0);
+        return [p.x, p.y];
+      },
+      (gx, gy) => this.gridHeight(gx, gy),
+    );
+    this.scene.add(this.hemi, this.sun);
   }
 
   onAdd(map: MlMap, gl: WebGLRenderingContext | WebGL2RenderingContext) {
     this.map = map;
-    this.renderer = new THREE.WebGLRenderer({ canvas: map.getCanvas(), context: gl, antialias: true });
-    this.renderer.autoClear = false;
+    this.ctx.attach(map, gl);
+    this.smoke = new Smoke(this.ctx);
+    this.post = new Post(this.ctx);
+    this.under = new Sprites(this.ctx);
+    this.over = new Sprites(this.ctx);
+    this.spray = new Sprites(this.ctx);
+    this.trails = new Trails(this.ctx);
+    this.cones = new Cones(this.ctx);
   }
 
   onRemove() {
-    this.renderer?.dispose();
+    for (const x of [this.flames, this.smoke, this.post, this.under, this.over, this.spray, this.trails, this.cones]) x?.dispose();
+    this.ctx.detach();
+  }
+
+  /** Elevation (m) per grid cell, from the spread model's worker. */
+  setDem(dem: Float32Array) {
+    this.dem = dem;
+    this.invalidateElevation();
   }
 
   invalidateElevation() {
     this.elevCache.clear();
+    this.flames.groundRev++;
   }
 
-  private ground(ll: [number, number]): number {
-    const key = `${ll[0].toFixed(3)},${ll[1].toFixed(3)}`;
+  /** Is anything on screen moving by itself (so the map must keep repainting)? */
+  get alive(): boolean {
+    return this.flames.count > 0 || this.smoke?.active || (this.frame?.objects.length ?? 0) > 0 || (this.frame?.beacons.length ?? 0) > 0;
+  }
+
+  /** Ground height in scene metres (exaggerated) at a grid position. */
+  private gridHeight(gx: number, gy: number): number {
+    const ex = this.map.getTerrain()?.exaggeration;
+    if (!ex) return 0;
+    if (this.dem) {
+      const x = Math.min(this.W - 1.001, Math.max(0, gx - 0.5));
+      const y = Math.min(this.H - 1.001, Math.max(0, gy - 0.5));
+      const i = Math.floor(x);
+      const j = Math.floor(y);
+      const u = x - i;
+      const v = y - j;
+      const k = j * this.W + i;
+      const d = this.dem;
+      return ex * ((d[k] * (1 - u) + d[k + 1] * u) * (1 - v) + (d[k + this.W] * (1 - u) + d[k + this.W + 1] * u) * v);
+    }
+    const key = Math.round(gy) * this.W + Math.round(gx);
     let e = this.elevCache.get(key);
     if (e === undefined) {
-      e = this.map.getTerrain() ? this.map.queryTerrainElevation(ll) ?? 0 : 0;
-      if (this.elevCache.size > 5000) this.elevCache.clear();
+      e = this.map.queryTerrainElevation(gridToLngLat(this.b, gx, gy)) ?? 0;
       // only cache once tiles are in (a zero might be "not loaded yet")
       if (e !== 0) this.elevCache.set(key, e);
     }
     return e;
   }
 
-  /** lon/lat + metres above sea level (already exaggerated ground) -> scene metres */
-  private local(ll: [number, number], z: number): THREE.Vector3 {
-    const mc = maplibregl.MercatorCoordinate.fromLngLat(ll, 0);
-    return new THREE.Vector3((mc.x - this.originMc.x) / this.s, -(mc.y - this.originMc.y) / this.s, z);
-  }
-
-  private metresPerPixel(): number {
-    const lat = this.map.getCenter().lat;
-    return (40075016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** this.map.getZoom());
+  private ground(ll: LL): number {
+    if (!this.map.getTerrain()) return 0;
+    const [gx, gy] = lngLatToGrid(this.b, ll[0], ll[1]);
+    if (gx >= 0 && gy >= 0 && gx < this.W && gy < this.H) return this.gridHeight(gx, gy);
+    return this.map.queryTerrainElevation(ll) ?? 0;
   }
 
   setSun(azimuth: number, altitude: number, night: number) {
-    const az = (azimuth * Math.PI) / 180;
-    const alt = (Math.max(altitude, 5) * Math.PI) / 180;
-    this.sun.position.set(Math.sin(az) * Math.cos(alt), Math.cos(az) * Math.cos(alt), Math.sin(alt));
-    this.sun.intensity = 0.4 + 1.8 * (1 - night);
-    this.hemi.intensity = 0.5 + 0.7 * (1 - night);
+    this.ctx.setSun(azimuth, altitude, night);
+    const s = this.ctx.u.uSun.value;
+    this.sun.position.copy(s);
+    const c = this.ctx.u.uSunCol.value;
+    this.sun.color.setRGB(Math.max(0.5, c.x), Math.max(0.55, c.y), Math.max(0.6, c.z));
+    this.sun.intensity = 0.7 + 2.3 * (1 - night);
+    this.hemi.intensity = 0.75 + 0.75 * (1 - night);
   }
 
-  render(gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput) {
+  prerender(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput) {
     const f = this.frame;
-    if (!f || !this.renderer) return;
-    // mainMatrix maps mercator coordinates (0..1, z in mercator units) to clip space in MapLibre 5;
-    // modelViewProjectionMatrix expects world-pixel units instead.
-    const mvp = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix as unknown as number[]);
-    const full = mvp.multiply(this.modelMatrix);
-    this.camera.projectionMatrix = full;
-    this.camera.projectionMatrixInverse.copy(full).invert();
+    if (!f) return;
+    const ctx = this.ctx;
+    ctx.u.uTime.value = f.clock;
+    ctx.begin(args);
+    const tune = TUNING[this.level === "simple" ? "low" : this.level];
+    const fancy = this.level !== "simple";
+    this.groundLayer.detail = tune.detail;
+    this.flames.max = tune.flames;
+    this.smoke.max = tune.smoke;
+    this.post.resize(tune.smokeScale);
+    this.flames.update(f.time, fancy ? f.front : 0, f.windToward, f.windKmh);
+    const src = f.smoke.map((s) => {
+      const p = ctx.local(s.lnglat, this.ground(s.lnglat));
+      return { x: p.x, y: p.y, z: p.z, strength: s.strength };
+    });
+    this.smoke.update(f.clock, f.time, src, f.smokeOpacity, f.plumeTop, f.windToward, f.windKmh, f.power, f.playing);
+    this.smokeOn = this.smoke.active;
+    this.marks(f);
 
-    const mpp = this.metresPerPixel();
-    const exag = this.map.getTerrain()?.exaggeration ?? 1;
+    const r = ctx.renderer;
+    r.setClearColor(0x000000, 0);
+    const shade = this.groundLayer.shade;
+    if (this.smokeOn) {
+      const t = this.post.smoke;
+      this.smoke.uRes.value.set(t.width, t.height);
+      r.setRenderTarget(t);
+      r.clear(true, false, false);
+      r.render(this.smoke.scene, this.camera);
+      if (tune.shade && f.night < 0.95) {
+        this.smoke.renderShade();
+        shade.tex.value = this.smoke.shade.texture;
+        shade.rect.value.copy(this.smoke.rect);
+        this.smoke.shadowOffset(shade.off.value);
+      } else shade.off.value.z = 0;
+    } else {
+      shade.off.value.z = 0;
+      shade.tex.value = blank();
+    }
+    if (tune.glow && fancy) {
+      const t = this.post.glow;
+      r.setRenderTarget(t);
+      r.clear(true, false, false);
+      if (this.groundLayer.state.front > 0) this.groundLayer.renderEmissive();
+      this.flames.uRes.value.set(t.width, t.height);
+      this.over.uRes.value.set(t.width, t.height);
+      if (this.flames.count) r.render(this.flames.emissive, this.camera);
+      r.render(this.over.scene, this.camera);
+      this.post.blur();
+    }
+    r.setRenderTarget(null);
+  }
+
+  /** Lay out models, markers, trails and drop mist for this frame. */
+  private marks(f: SceneFrame) {
+    const { ctx, under, over, trails, cones } = this;
+    const mpp = ctx.metresPerPixel;
+    const lift = Math.max(1, ctx.exaggeration * 0.85);
+    under.reset();
+    over.reset();
+    this.spray.reset();
+    trails.reset();
+    cones.reset();
+    const sun = ctx.u.uSun.value;
+    const day = 1 - f.night;
     const seen = new Set<string>();
-    this.labelBuf.length = 0;
-
-    // aircraft & drones
     for (const o of f.objects) {
       seen.add(o.id);
       let m = this.models.get(o.id);
       if (!m) {
         m = buildModel(o.kind, o.color);
+        m.rotation.order = "ZYX";
         this.models.set(o.id, m);
         this.scene.add(m);
       }
-      const size = (o.selected ? 34 : 24) * mpp * (o.kind === "quad" || o.kind === "hexa" ? 0.85 : 1);
-      const z = this.ground(o.lnglat) + o.altAgl * Math.max(1, exag * 0.8);
-      const p = this.local(o.lnglat, z);
+      const rotor = o.kind === "quad" || o.kind === "hexa";
+      const drone = rotor || o.kind === "vtol";
+      const gz = this.ground(o.lnglat);
+      const alt = o.altAgl * lift;
+      const p = ctx.local(o.lnglat, gz + alt);
+      const near = ctx.mppAt(p);
+      // seen from far off the fleet shrinks a little, so it never hides the fire
+      const far = Math.min(1, Math.max(0.48, Math.pow(60 / near, 0.4)));
+      const size = (o.selected ? 34 : 25) * far * (0.8 * near + 0.2 * Math.min(near, mpp)) * (rotor ? 0.8 : 1);
       m.position.copy(p);
       m.scale.setScalar(size);
-      m.rotation.set(0, 0, (-o.heading * Math.PI) / 180);
+      m.rotation.set(0, (o.roll * Math.PI) / 180, (-o.heading * Math.PI) / 180);
       m.visible = true;
-      this.pushLabel(o.id, full, p);
+      spin(m, f.clock);
+      // shadow on the ground, along the sun
+      if (o.altAgl > 3 && day > 0.1) {
+        const k = Math.min(alt, 1200) / Math.max(sun.z, 0.3);
+        under.add(SHADOW, p.x - sun.x * k, p.y - sun.y * k, gz + 6, size * 1.02, [0, 0, 0], 0.36 * day, (o.heading * Math.PI) / 180, rotor ? 1 : o.kind === "heli" ? 2 : 0);
+      }
+      const col = rgb(o.color);
+      if (o.trail.length > 1) {
+        const pts = o.trail.map((q) => ctx.local(q.pos, this.ground(q.pos) + q.alt * lift));
+        pts[0].copy(p);
+        const tc: RGB = drone ? [col[0] * 0.8 + 0.2, col[1] * 0.8 + 0.2, col[2] * 0.8 + 0.2] : [1, 0.97, 0.92];
+        trails.add(pts, tc, o.selected ? 5 : drone ? 3 : 3.5, o.selected ? 0.85 : 0.5);
+      }
+      if (o.altAgl > 3) {
+        // position lights: red left, green right, white strobe
+        const h = (o.heading * Math.PI) / 180;
+        const rx = Math.cos(h) * size * (drone ? 0.8 : 0.98);
+        const ry = -Math.sin(h) * size * (drone ? 0.8 : 0.98);
+        const k = 0.35 + 0.65 * f.night;
+        over.add(DOT, p.x - rx, p.y - ry, p.z, 3.4 + 2 * f.night, [1, 0.12, 0.1], k);
+        over.add(DOT, p.x + rx, p.y + ry, p.z, 3.4 + 2 * f.night, [0.15, 1, 0.35], k);
+        const st = (f.clock * 0.9 + phase(o.id)) % 1;
+        if (st < 0.07) over.add(DOT, p.x, p.y, p.z + size * 0.3, 8 + 6 * f.night, [1, 1, 1], 0.9);
+      }
+      if (o.target) {
+        const g = ctx.local(o.target, this.ground(o.target) + 8);
+        const R = Math.max(o.targetRadius ?? 300, 13 * near);
+        cones.add(p, g, R, [col[0] * 0.75 + 0.25, col[1] * 0.75 + 0.25, col[2] * 0.75 + 0.25], o.selected ? 1.25 : 0.42);
+      } else if (o.selected) under.add(RING, p.x, p.y, gz + 8, 26 * near, col, 0.9, 0, 0, phase(o.id));
+      this.pushLabel(o.id, p);
     }
     for (const [id, m] of this.models) if (!seen.has(id)) m.visible = false;
 
-    // hot-spot beacons: glowing columns scaled by fire power
-    const bseen = new Set<string>();
     for (const b of f.beacons) {
-      bseen.add(b.id);
-      let g = this.beacons.get(b.id);
-      if (!g) {
-        g = new THREE.Group();
-        const col = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.5, 0.5, 1, 12, 1, true),
-          new THREE.MeshBasicMaterial({ color: b.color, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
-        );
-        col.rotation.x = Math.PI / 2;
-        col.position.z = 0.5;
-        g.add(col);
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(0.8, 1, 32),
-          new THREE.MeshBasicMaterial({ color: b.color, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }),
-        );
-        ring.name = "ring";
-        g.add(ring);
-        this.beacons.set(b.id, g);
-        this.scene.add(g);
-      }
-      const z = this.ground(b.lnglat);
-      const p = this.local(b.lnglat, z + 2);
-      g.position.copy(p);
-      const w = (b.selected ? 5 : 3) * mpp;
-      const h = (26 + 70 * b.strength) * mpp * (b.selected ? 1.4 : 1);
-      const col = g.children[0] as THREE.Mesh;
-      col.scale.set(w, h, w); // cylinder axis is local Y, rotated to point up
-      col.position.z = h / 2;
-      const ring = g.getObjectByName("ring") as THREE.Mesh;
-      const pulse = 1 + 0.35 * Math.sin(f.time / 900 + hash(b.id.length) * 6);
-      ring.scale.setScalar(w * 3.2 * pulse);
-      g.visible = true;
-      if (b.label) this.pushLabel(b.id, full, new THREE.Vector3(p.x, p.y, p.z + h));
-    }
-    for (const [id, g] of this.beacons) if (!bseen.has(id)) g.visible = false;
-
-    // smoke plumes drift downwind and rise; deterministic in time so scrubbing is stable
-    const pos = this.smoke.geometry.getAttribute("position") as THREE.BufferAttribute;
-    const size = this.smoke.geometry.getAttribute("aSize") as THREE.BufferAttribute;
-    const alpha = this.smoke.geometry.getAttribute("aAlpha") as THREE.BufferAttribute;
-    const color = this.smoke.geometry.getAttribute("aColor") as THREE.BufferAttribute;
-    const epos = this.embers.geometry.getAttribute("position") as THREE.BufferAttribute;
-    const esize = this.embers.geometry.getAttribute("aSize") as THREE.BufferAttribute;
-    const ealpha = this.embers.geometry.getAttribute("aAlpha") as THREE.BufferAttribute;
-    const ecolor = this.embers.geometry.getAttribute("aColor") as THREE.BufferAttribute;
-    const wa = (f.windToward * Math.PI) / 180;
-    const wx = Math.sin(wa);
-    const wy = Math.cos(wa);
-    const drift = 4 + f.windKmh * 0.9; // m/s-ish visual drift
-    const life = 1500; // s of simulated plume
-    const plumeTop = f.plumeTop > 0 ? f.plumeTop : 1500;
-    const n = SMOKE_PER_SOURCE;
-    const sources = f.smoke.slice(0, MAX_SOURCES);
-    let k = 0;
-    let ek = 0;
-    const night = f.night;
-    for (let si = 0; si < MAX_SOURCES; si++) {
-      const src = sources[si];
-      const base = src ? this.local(src.lnglat, this.ground(src.lnglat)) : null;
-      for (let j = 0; j < n; j++, k++) {
-        if (!src || !base || f.smokeOpacity <= 0) {
-          alpha.setX(k, 0);
-          continue;
-        }
-        const ph = hash(si * 1000 + j);
-        const age = ((f.time / 3 + ph * life) % life) / life; // 0..1
-        // rise quickly through the convective column, then level off at the modelled top
-        const rise = plumeTop * (0.7 + 0.3 * src.strength) * ((1 - Math.exp(-4.5 * age)) / (1 - Math.exp(-4.5)));
-        const along = drift * age * life * 0.9;
-        const spread = 60 + 1400 * age;
-        const ox = (hash(j * 3.1 + si) - 0.5) * spread;
-        const oy = (hash(j * 7.7 + si) - 0.5) * spread;
-        pos.setXYZ(k, base.x + wx * along + ox, base.y + wy * along + oy, base.z + rise * Math.min(1.6, exag));
-        size.setX(k, 350 + 3400 * age * (0.6 + src.strength));
-        const a = f.smokeOpacity * 0.62 * Math.sin(Math.PI * Math.min(1, age * 1.1)) * (0.45 + 0.55 * src.strength);
-        alpha.setX(k, a);
-        const shade = night ? 0.18 + 0.15 * (1 - age) : 0.58 + 0.25 * age;
-        // near the base, smoke is lit by the fire from below (stronger at night)
-        const fireLit = Math.max(0, 1 - age * 4) * (0.35 + 0.65 * night);
-        color.setXYZ(k, shade + fireLit * 0.7, shade * 0.95 + fireLit * 0.25, shade * 0.9);
-        if (j % 2 === 0 && ek < epos.count) {
-          const eAge = ((f.time / 1.3 + ph * 300) % 300) / 300;
-          epos.setXYZ(ek, base.x + (hash(j + 5) - 0.5) * 500 + wx * eAge * 300, base.y + (hash(j + 9) - 0.5) * 500 + wy * eAge * 300, base.z + 30 + eAge * 700);
-          esize.setX(ek, 25 + 30 * (1 - eAge));
-          ealpha.setX(ek, (1 - eAge) * (0.4 + 0.6 * night) * src.strength * f.smokeOpacity);
-          ecolor.setXYZ(ek, 1, 0.55 + 0.3 * (1 - eAge), 0.15);
-          ek++;
-        }
+      const p = ctx.local(b.lnglat, this.ground(b.lnglat) + 6);
+      const c = rgb(b.color);
+      const ph = phase(b.id);
+      const s = b.selected ? 1.35 : 1;
+      const hp = (30 + 74 * b.strength) * s;
+      under.add(RING, p.x, p.y, p.z, (15 + 13 * b.strength) * ctx.mppAt(p) * s, c, b.selected ? 1.2 : 0.75, 0, 0, ph);
+      over.add(SHAFT, p.x, p.y, p.z, hp, c, b.selected ? 1.1 : 0.72, 9 * s, 0, ph);
+      over.add(DOT, p.x, p.y, p.z, 7 * s, c, 0.9);
+      if (b.label) {
+        const v = this.project(p);
+        if (v) this.labelBuf.push({ id: b.id, x: v[0], y: v[1] - hp * 0.8, visible: v[2] });
       }
     }
-    for (; ek < epos.count; ek++) ealpha.setX(ek, 0);
-    for (const a of [pos, size, alpha, color, epos, esize, ealpha, ecolor]) a.needsUpdate = true;
 
-    // retardant / water curtains behind dropping aircraft
-    const cpos = this.curtain.geometry.getAttribute("position") as THREE.BufferAttribute;
-    const csize = this.curtain.geometry.getAttribute("aSize") as THREE.BufferAttribute;
-    const calpha = this.curtain.geometry.getAttribute("aAlpha") as THREE.BufferAttribute;
-    const ccolor = this.curtain.geometry.getAttribute("aColor") as THREE.BufferAttribute;
-    let ck = 0;
-    for (const o of f.objects) {
-      if (!o.dropping || ck >= cpos.count) continue;
-      const m = this.models.get(o.id)!;
-      const ha = (o.heading * Math.PI) / 180;
-      const back = [-Math.sin(ha), -Math.cos(ha)];
-      const isRet = o.dropping === "retardant";
-      for (let j = 0; j < CURTAIN_PER_AIRCRAFT && ck < cpos.count; j++, ck++) {
-        const u = hash(j * 13.3 + o.id.length);
-        const d = u * 260;
-        const fall = Math.min(1, u * 1.4) * (m.position.z - this.ground(o.lnglat));
-        cpos.setXYZ(ck, m.position.x + back[0] * d + (hash(j) - 0.5) * 30, m.position.y + back[1] * d + (hash(j + 1) - 0.5) * 30, m.position.z - fall);
-        csize.setX(ck, 35 + 70 * u);
-        calpha.setX(ck, 0.55 * (1 - u * 0.6));
-        if (isRet) ccolor.setXYZ(ck, 0.86, 0.18, 0.15);
-        else ccolor.setXYZ(ck, 0.75, 0.88, 1.0);
-      }
-    }
-    for (; ck < cpos.count; ck++) calpha.setX(ck, 0);
-    for (const a of [cpos, csize, calpha, ccolor]) a.needsUpdate = true;
-
-    // Point sizes: clip w is the view depth in world (CSS) pixels, so a particle of S metres spans
-    // S * (mercator units per metre * world px per mercator unit) * focal / w device pixels.
-    const worldSize = 512 * 2 ** this.map.getZoom();
-    const focal = gl.drawingBufferHeight / 2 / Math.tan((args.fov || 0.6435) / 2);
-    for (const pts of [this.smoke, this.embers, this.curtain]) {
-      const um = (pts.material as THREE.ShaderMaterial).uniforms;
-      um.uPxPerM.value = this.s * worldSize;
-      um.uFocal.value = focal;
-    }
-
-    // ground labels (units on the ground, ICP...)
-    for (const gl2 of f.groundLabels) {
-      const p = this.local(gl2.lnglat, this.ground(gl2.lnglat) + 10);
-      this.pushLabel(gl2.id, full, p);
-    }
-
-    this.renderer.resetState();
-    this.renderer.render(this.scene, this.camera);
-    this.onLabels?.(this.labelBuf);
+    for (const d of f.drops) this.mist(d, lift);
+    for (const g of f.groundLabels) this.pushLabel(g.id, ctx.local(g.lnglat, this.ground(g.lnglat) + 10));
+    under.commit();
+    over.commit();
+    this.spray.commit();
+    trails.commit();
+    cones.commit();
   }
 
-  private pushLabel(id: string, m: THREE.Matrix4, p: THREE.Vector3) {
-    const v = new THREE.Vector4(p.x, p.y, p.z, 1).applyMatrix4(m);
-    if (v.w <= 0) {
-      this.labelBuf.push({ id, x: 0, y: 0, visible: false });
-      return;
+  /** A load leaving the aircraft: falls behind it along the drop line, spreads and settles. */
+  private mist(d: Drop3D, lift: number) {
+    const a = this.ctx.local(d.a, 0);
+    const z = this.ctx.local(d.z, 0);
+    const len = Math.hypot(z.x - a.x, z.y - a.y);
+    const near = this.ctx.mppAt(a);
+    const N = 46;
+    const col: RGB = d.agent === "retardant" ? [0.80, 0.25, 0.20] : [0.84, 0.90, 0.95];
+    const u = Math.min(1, d.since / d.dur);
+    const R = Math.max(5 * near, Math.min(20 * near, len * 0.045));
+    for (let i = 0; i < N; i++) {
+      const q = (i + 0.5) / N;
+      if (q > u) break;
+      const age = d.since - q * d.dur; // s since this parcel left the tank
+      const fall = Math.min(1, (age / 1.3) ** 1.5);
+      const h1 = phase(`${i * 37}${d.unit}`);
+      const h2 = phase(`${d.unit}${i * 53}`);
+      const ll: LL = [d.a[0] + (d.z[0] - d.a[0]) * q, d.a[1] + (d.z[1] - d.a[1]) * q];
+      const spread = 0.35 + 1.0 * Math.min(1, age * 0.75);
+      const r = R * spread * (0.75 + 0.6 * h1);
+      const x = a.x + (z.x - a.x) * q + (h1 - 0.5) * r * 1.1;
+      const y = a.y + (z.y - a.y) * q + (h2 - 0.5) * r * 1.1;
+      const k = Math.max(0, 1 - Math.max(0, age - 1.5) / 3.0);
+      this.spray.add(MIST, x, y, this.ground(ll) + d.alt * lift * (1 - fall) * (0.75 + 0.3 * h2) + r * 0.4, r, col, (0.62 - 0.26 * Math.min(1, age)) * k, 0, h1 * 7, h2 * 5);
     }
+  }
+
+  render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput) {
+    const f = this.frame;
+    if (!f) return;
+    const ctx = this.ctx;
+    ctx.begin(args);
+    const cv = this.map.getCanvas();
+    for (const x of [this.under, this.over, this.spray, this.trails, this.cones, this.flames]) x.uRes.value.set(cv.width, cv.height);
+    const r = ctx.renderer;
+    this.camera.projectionMatrix.copy(ctx.full);
+    this.camera.projectionMatrixInverse.copy(ctx.inv);
+    const tune = TUNING[this.level === "simple" ? "low" : this.level];
+    r.render(this.under.scene, this.camera);
+    if (this.flames.count) r.render(this.flames.scene, this.camera);
+    if (this.smokeOn) this.post.compositeSmoke();
+    if (this.flames.count && tune.embers) r.render(this.flames.embers, this.camera);
+    if (f.drops.length) r.render(this.spray.scene, this.camera);
+    r.render(this.cones.scene, this.camera);
+    r.render(this.trails.scene, this.camera);
+    if (f.objects.length) r.render(this.scene, this.camera);
+    r.render(this.over.scene, this.camera);
+    if (tune.glow && this.level !== "simple") this.post.compositeGlow(0.34 + 0.5 * f.night);
+    this.onLabels?.(this.labelBuf);
+    this.labelBuf = [];
+  }
+
+  private project(p: THREE.Vector3): [number, number, boolean] | null {
+    const v = new THREE.Vector4(p.x, p.y, p.z, 1).applyMatrix4(this.ctx.full);
+    if (v.w <= 0) return null;
     const cv = this.map.getCanvas();
     const w = cv.clientWidth;
     const h = cv.clientHeight;
     const x = ((v.x / v.w + 1) / 2) * w;
     const y = ((1 - v.y / v.w) / 2) * h;
-    this.labelBuf.push({ id, x, y, visible: x > -50 && x < w + 50 && y > -50 && y < h + 50 && v.z / v.w < 1 });
+    return [x, y, x > -50 && x < w + 50 && y > -50 && y < h + 50 && v.z / v.w < 1];
+  }
+
+  private pushLabel(id: string, p: THREE.Vector3) {
+    const v = this.project(p);
+    this.labelBuf.push(v ? { id, x: v[0], y: v[1], visible: v[2] } : { id, x: 0, y: 0, visible: false });
   }
 }

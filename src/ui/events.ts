@@ -1,3 +1,4 @@
+import { phrase } from "../phrases";
 import type { IncidentBundle, Prov } from "../data/types";
 import type { Mode } from "../store";
 import type { Lang } from "../i18n";
@@ -26,6 +27,7 @@ const L = {
     slowing: "Growth slows below 1% a day",
     metar_fire: "Airport weather report mentions the fire",
     metar_smoke: "Smoke (FU) reported at the airport",
+    gusts: "wind/gusts",
     hs_new: (id: string) => `${id} detected`,
     hs_up: (id: string) => `${id} intensifying`,
     drop: (u: string) => `${u} drop`,
@@ -41,6 +43,7 @@ const L = {
     slowing: "Crescimento abaixo de 1% ao dia",
     metar_fire: "Boletim meteorológico do aeroporto cita o incêndio",
     metar_smoke: "Fumaça (FU) registrada no aeroporto",
+    gusts: "vento/rajadas",
     hs_new: (id: string) => `${id} detectado`,
     hs_up: (id: string) => `${id} intensificando`,
     drop: (u: string) => `Lançamento ${u}`,
@@ -56,12 +59,34 @@ const L = {
     slowing: "El crecimiento baja del 1% diario",
     metar_fire: "El parte meteorológico del aeropuerto menciona el incendio",
     metar_smoke: "Humo (FU) reportado en el aeropuerto",
+    gusts: "viento/rachas",
     hs_new: (id: string) => `${id} detectado`,
     hs_up: (id: string) => `${id} se intensifica`,
     drop: (u: string) => `Descarga ${u}`,
     crit: "Tiempo crítico de incendio",
   },
 };
+
+/** The pipeline writes its event details in English; put the fixed phrases and number format into the reader's language. */
+export function tellDetail(d: string, lang: Lang): string {
+  if (lang === "en") return d;
+  const pt = lang === "pt";
+  const phrases: [RegExp, string][] = [
+    [/ fire pixels$/, pt ? " pixels de fogo" : " píxeles de fuego"],
+    [/ MW from ([\d,]+) pixels/, pt ? " MW em $1 pixels" : " MW en $1 píxeles"],
+    [/ detected on a night overpass$/, pt ? " detectados em uma passagem noturna" : " detectadas en una pasada nocturna"],
+    [/; front advanced /, pt ? "; a frente avançou " : "; el frente avanzó "],
+    [/ between overpasses$/, pt ? " entre passagens" : " entre pasadas"],
+  ];
+  let out = d;
+  let hit = false;
+  for (const [re, to] of phrases) {
+    if (re.test(out)) hit = true;
+    out = out.replace(re, to);
+  }
+  hit ||= /^[\d,+]+ ha\b|: \+?[\d,]+ ha$/.test(out);
+  return hit ? out.replace(/\d[\d,.]*\d/g, (n) => (/^[\d,]*\d(\.\d+)?$/.test(n) ? n.replace(/[,.]/g, (c) => (c === "," ? "." : ",")) : n)) : out;
+}
 
 const cache = new Map<string, UiEvent[]>();
 
@@ -73,14 +98,14 @@ export function eventsForMode(b: IncidentBundle, mode: Mode, lang: Lang): UiEven
   let out: UiEvent[] = [];
   if (mode === "incident") {
     for (const e of b.meta.events) {
-      let title = e.title;
+      let title = phrase(lang, e.title);
       if (e.kind === "detection") title = tr.detection;
       else if (e.kind === "frp") title = tr.frp;
       else if (e.kind === "growth") title = e.title.startsWith("Largest") ? `${tr.growth_day}` : tr.growth_fast;
       else if (e.kind === "night") title = tr.night;
       else if (e.kind === "milestone") title = tr.milestone(e.title.split(" ")[0]);
       else if (e.kind === "slowing") title = tr.slowing;
-      out.push({ t: e.t, kind: e.kind, title, detail: e.detail, prov: e.prov, major: e.kind !== "night" });
+      out.push({ t: e.t, kind: e.kind, title, detail: tellDetail(e.detail, lang), prov: e.prov, major: e.kind !== "night" });
     }
     for (const n of b.weather?.notes ?? []) {
       if (n.kind !== "fire") continue;
@@ -88,7 +113,7 @@ export function eventsForMode(b: IncidentBundle, mode: Mode, lang: Lang): UiEven
     }
     for (const [a, z, rh, w] of fireWeather(b)?.critical ?? []) {
       const hrs = Math.round((z - a) / 3600);
-      out.push({ t: a, kind: "critical_wx", title: tr.crit, detail: `${hrs} h · RH ${Math.round(rh)}% · wind/gusts ${Math.round(w)} km/h`, prov: b.weather?.prov ?? "real", major: hrs >= 3 });
+      out.push({ t: a, kind: "critical_wx", title: tr.crit, detail: `${hrs} h · RH ${Math.round(rh)}% · ${tr.gusts} ${Math.round(w)} km/h`, prov: b.weather?.prov ?? "real", major: hrs >= 3 });
     }
     if (!out.some((e) => e.kind === "weather")) {
       const n = b.weather?.notes.find((x) => x.kind === "fu");
@@ -114,8 +139,8 @@ export function eventsForMode(b: IncidentBundle, mode: Mode, lang: Lang): UiEven
       return {
         t: d.t,
         kind: d.agent,
-        title: `${tr.drop(d.unit)} · ${u.name}`,
-        detail: `${d.gal.toLocaleString()} gal ${d.agent}`,
+        title: `${tr.drop(d.unit)} · ${phrase(lang, u.name)}`,
+        detail: `${d.gal.toLocaleString()} gal ${phrase(lang, d.agent)}`,
         prov: "sim" as Prov,
         major: d.gal >= 3000,
         at: d.line[0],

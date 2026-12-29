@@ -20,12 +20,12 @@ export interface DroneSpec {
 }
 
 export const DRONES: DroneSpec[] = [
-  { id: "UAV-01", name: "Kestrel", kind: "vtol", model: "Fixed-wing VTOL", cruiseKmh: 95, altAgl: 420, orbitM: 1400, enduranceMin: 240, sensor: "EO/IR · 640×512 LWIR", color: "#e8590c" },
-  { id: "UAV-02", name: "Harrier", kind: "quad", model: "Quadcopter", cruiseKmh: 55, altAgl: 120, orbitM: 450, enduranceMin: 45, sensor: "EO/IR · radiometric", color: "#d6336c" },
-  { id: "UAV-03", name: "Swift", kind: "quad", model: "Quadcopter", cruiseKmh: 55, altAgl: 150, orbitM: 520, enduranceMin: 45, sensor: "EO/IR · radiometric", color: "#7048e8" },
-  { id: "UAV-04", name: "Osprey", kind: "hexa", model: "Heavy hexacopter", cruiseKmh: 60, altAgl: 200, orbitM: 650, enduranceMin: 55, sensor: "EO/IR + LiDAR", color: "#1c7ed6" },
-  { id: "UAV-05", name: "Condor", kind: "vtol", model: "Fixed-wing VTOL", cruiseKmh: 100, altAgl: 520, orbitM: 1800, enduranceMin: 300, sensor: "EO/IR · wide-area mapping", color: "#0ca678" },
-  { id: "UAV-06", name: "Wren", kind: "quad", model: "Quadcopter", cruiseKmh: 50, altAgl: 90, orbitM: 380, enduranceMin: 40, sensor: "EO/IR · spot-fire watch", color: "#f59f00" },
+  { id: "UAV-01", name: "Kestrel", kind: "vtol", model: "Fixed-wing VTOL", cruiseKmh: 95, altAgl: 420, orbitM: 2100, enduranceMin: 240, sensor: "EO/IR · 640×512 LWIR", color: "#e8590c" },
+  { id: "UAV-02", name: "Harrier", kind: "quad", model: "Quadcopter", cruiseKmh: 55, altAgl: 120, orbitM: 850, enduranceMin: 45, sensor: "EO/IR · radiometric", color: "#d6336c" },
+  { id: "UAV-03", name: "Swift", kind: "quad", model: "Quadcopter", cruiseKmh: 55, altAgl: 150, orbitM: 950, enduranceMin: 45, sensor: "EO/IR · radiometric", color: "#7048e8" },
+  { id: "UAV-04", name: "Osprey", kind: "hexa", model: "Heavy hexacopter", cruiseKmh: 60, altAgl: 200, orbitM: 1150, enduranceMin: 55, sensor: "EO/IR + LiDAR", color: "#1c7ed6" },
+  { id: "UAV-05", name: "Condor", kind: "vtol", model: "Fixed-wing VTOL", cruiseKmh: 100, altAgl: 520, orbitM: 2600, enduranceMin: 300, sensor: "EO/IR · wide-area mapping", color: "#0ca678" },
+  { id: "UAV-06", name: "Wren", kind: "quad", model: "Quadcopter", cruiseKmh: 50, altAgl: 90, orbitM: 700, enduranceMin: 40, sensor: "EO/IR · spot-fire watch", color: "#f59f00" },
 ];
 
 export type DroneStatus = "standby" | "transit" | "on_station" | "patrol" | "swap";

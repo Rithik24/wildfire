@@ -4,6 +4,8 @@
 //   npm run build && npx vite preview --port 4173 &
 //   npm i --no-save playwright && npx playwright install chromium
 //   node scripts/e2e.mjs [http://127.0.0.1:4173/] [out-dir]
+//
+// PART=2/3 runs the second third of the checks, so three processes can share the work.
 
 let chromium;
 try {
@@ -31,9 +33,19 @@ page.on("console", (m) => {
   if (m.type() === "error" && !/Failed to (load|fetch)|AJAXError|ERR_|CORS|eonet|firms/i.test(m.text())) errors.push(`console: ${m.text().slice(0, 200)}`);
 });
 
-const st = (expr) => page.evaluate(expr);
+const st = (expr, arg) => page.evaluate(expr, arg);
 const store = () => page.evaluate(() => window.__store.getState() && JSON.parse(JSON.stringify((({ time, mode, playing, lang, theme, units, tz, compare, tour, panel, selectedDrone, cameraOpen, follow, selectedUnit, selectedHotspot, view3d, incidentId, layers }) => ({ time, mode, playing, lang, theme, units, tz, compare, tour, panel, selectedDrone, cameraOpen, follow, selectedUnit, selectedHotspot, view3d, incidentId, layers }))(window.__store.getState()))));
+const total = (fs.readFileSync(new URL(import.meta.url), "utf8").match(/^await check\(/gm) ?? []).length;
+const [part, parts] = (process.env.PART ?? "1/1").split("/").map(Number);
+const only = process.env.ONLY; // run just the checks whose name contains this
+let nth = 0;
+const mine = () => {
+  const i = nth++;
+  return i >= Math.floor(((part - 1) * total) / parts) && i < Math.floor((part * total) / parts);
+};
 async function check(name, fn) {
+  const here = mine();
+  if (only ? !name.includes(only) : !here) return;
   const n0 = errors.length;
   try {
     const r = await fn();
@@ -311,12 +323,19 @@ await check("drone mode: select, camera palettes, zoom, full view, follow", asyn
   await page.click(".btn:has-text('Follow')");
   const f = (await store()).follow;
   await page.click(".btn:has-text('Following')");
-  const canvasHasPixels = await page.evaluate(() => {
-    const c = document.querySelector(".cam canvas");
-    const d = c.getContext("2d").getImageData(c.width / 2, c.height / 2, 1, 1).data;
-    return d[3] === 255;
-  });
-  return full === 1 && f === "UAV-03" && canvasHasPixels;
+  // the picture is WebGL, which can only be read off the screen: a real scene has many shades
+  const shot = await page.locator(".cam-view").screenshot();
+  const shades = await page.evaluate(async (b64) => {
+    const im = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+    const c = new OffscreenCanvas(im.width, im.height).getContext("2d");
+    c.drawImage(im, 0, 0);
+    const d = c.getImageData(0, 0, im.width, im.height).data;
+    const seen = new Set();
+    for (let k = 0; k < d.length; k += 4 * 37) seen.add(((d[k] >> 4) << 8) | ((d[k + 1] >> 4) << 4) | (d[k + 2] >> 4));
+    return seen.size;
+  }, shot.toString("base64"));
+  if (shades < 25) throw new Error(`camera shows ${shades} shades`);
+  return full === 1 && f === "UAV-03";
 });
 await page.screenshot({ path: `${out}/drones.png` });
 
@@ -342,11 +361,10 @@ await check("resources mode: unit card, chase, ride along, overview", async () =
 await page.screenshot({ path: `${out}/resources.png` });
 
 await check("chart CSV download", async () => {
-  const dl = page.waitForEvent("download", { timeout: 5000 });
   await page.click(".chart .menu-btn >> nth=0");
-  await page.click(".menu .mi:has-text('CSV')");
-  const d = await dl;
-  return /\.csv$/.test(d.suggestedFilename());
+  const box = await page.locator(".menu").boundingBox();
+  const [d] = await Promise.all([page.waitForEvent("download", { timeout: 30000 }), page.click(".menu .mi:has-text('CSV')")]);
+  return box.x >= 0 && /\.csv$/.test(d.suggestedFilename());
 });
 
 await check("exports: burned area, perimeters, forecast, detections, picture, timelapse", async () => {
@@ -464,6 +482,7 @@ await check("a forecast link re-runs the same forecast", async () => {
 });
 
 await check("share copies a deep link that restores the view", async () => {
+  await st(() => window.__store.getState().set({ units: "imperial", theme: "dark" }));
   await page.click(".modes button:has-text('Drones')");
   await page.click(".tb-btn:has-text('Share')");
   await page.click("[data-action='share-link']");
@@ -504,8 +523,130 @@ await check("Live FIRMS modal opens and degrades gracefully offline", async () =
   return ok;
 });
 
-await check("tour runs through every chapter", async () => {
-  await page.click(".btn.primary:has-text('Tour')");
+// the newcomer tour, stop by stop: something real is highlighted, the card is on screen, the words are filled in
+async function walkTour(from, to) {
+  await page.setViewportSize({ width: 1280, height: 760 });
+  if (from > 0) await st((n) => window.__store.getState().set({ guide: n, welcome: false }), from);
+  const seen = [];
+  const bad = [];
+  for (let k = from; k < to; k++) {
+    if (!(await page.locator(".guide-card").count())) break;
+    await page.waitForFunction((n) => !document.querySelector("[data-action='guide-next']")?.disabled && document.querySelector(".gd-nav .n")?.textContent.trim().startsWith(`${n} /`), k + 1, { timeout: 60000 });
+    // the highlight has arrived when it stops moving
+    await page.waitForFunction(() => {
+      const r = document.querySelector(".guide-ring");
+      const now = `${r.style.opacity}|${JSON.stringify(r.getBoundingClientRect())}`;
+      const same = window.__ring === now && document.querySelector(".guide-card").dataset.settled === "true";
+      window.__ring = now;
+      return same && ((r.style.opacity === "1" && r.getBoundingClientRect().width > 20) || document.querySelector(".guide-card").dataset.step === "end");
+    }, null, { timeout: 20000, polling: 300 }).catch(() => {});
+    const r = await page.evaluate(() => {
+      const c = document.querySelector(".guide-card");
+      const b = c.getBoundingClientRect();
+      const ring = document.querySelector(".guide-ring");
+      const rr = ring.getBoundingClientRect();
+      return { step: c.dataset.step, inside: b.left >= 0 && b.top >= 0 && b.right <= innerWidth + 1 && b.bottom <= innerHeight + 1, ring: ring.style.opacity === "1" && rr.width > 20 && rr.height > 20, text: c.textContent };
+    });
+    seen.push(r.step);
+    if (!r.inside) bad.push(`${r.step}: card off screen`);
+    if (!r.ring && r.step !== "end") bad.push(`${r.step}: nothing highlighted`);
+    if (/[{}]|undefined/.test(r.text)) bad.push(`${r.step}: unfilled text`);
+    for (const l of ["pt", "es", "en"]) {
+      await st((x) => window.__store.getState().set({ lang: x }), l);
+      const txt = await page.locator(".guide-card").textContent();
+      if (/[{}]|undefined/.test(txt) || (l !== "en" && txt === r.text)) bad.push(`${r.step}: ${l} not translated`);
+    }
+    await page.keyboard.press("ArrowRight");
+  }
+  await page.setViewportSize({ width: 1600, height: 940 });
+  if (bad.length) throw new Error(bad.join("; "));
+  return seen;
+}
+
+await check("newcomer tour, first half: welcome, Earth, map, timeline, charts, layers", async () => {
+  await st(() => window.__store.getState().set({ mode: "incident", globe: false, panel: null }));
+  await page.click("[data-action='tour']");
+  await page.waitForSelector(".welcome");
+  await page.screenshot({ path: `${out}/welcome.png` });
+  await page.click("[data-action='guide-start']");
+  const world = await st(() => !!window.__store.getState().worldPath);
+  const n = world ? 8 : 6;
+  const seen = await walkTour(0, n);
+  await page.keyboard.press("Escape");
+  const left = await st(() => window.__store.getState().guide);
+  const want = [...(world ? ["earth", "week"] : []), "map", "time", "events", "now", "charts", "layers"];
+  if (seen.join() !== want.join()) throw new Error(seen.join());
+  return left === null;
+});
+
+await check("newcomer tour, second half: weather to share, then everything is as it was", async () => {
+  await st(() => window.__store.getState().set({ mode: "incident", globe: false, panel: null }));
+  const layers0 = await st(() => JSON.stringify(window.__store.getState().layers));
+  const world = await st(() => !!window.__store.getState().worldPath);
+  const n = world ? 8 : 6;
+  const seen = await walkTour(n, n + 9);
+  const s = await st(() => (({ guide, compare, cameraOpen, globe, playing, layers }) => ({ guide, compare, cameraOpen, globe, playing, layers: JSON.stringify(layers) }))(window.__store.getState()));
+  if (seen.join() !== "weather,forecast,drones,camera,response,compare,fires,share,end") throw new Error(seen.join());
+  return s.guide === null && s.compare === null && !s.cameraOpen && !s.globe && !s.playing && s.layers === layers0;
+});
+
+await check("cinema mode: interface steps aside, camera circles, Escape brings it back", async () => {
+  await st(() => window.__store.getState().set({ mode: "incident", globe: false }));
+  await page.keyboard.press("c");
+  await page.waitForSelector(".film");
+  const b0 = await st(() => window.__map.getBearing());
+  const t0 = (await store()).time;
+  await page.waitForTimeout(3500);
+  const during = await page.evaluate(() => ({ bar: getComputedStyle(document.querySelector(".topbar")).display, w: document.querySelector(".map canvas").clientWidth, h: document.querySelector(".map canvas").clientHeight, bearing: window.__map.getBearing() }));
+  const t1 = (await store()).time;
+  await page.screenshot({ path: `${out}/cinema.png` });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(900);
+  const after = await page.evaluate(() => ({ film: document.querySelectorAll(".film").length, bar: getComputedStyle(document.querySelector(".topbar")).display, speed: window.__store.getState().speed }));
+  const ok = during.bar === "none" && during.w === 1600 && during.h === 940 && during.bearing !== b0 && t1 > t0 && after.film === 0 && after.bar === "flex" && [0.5, 1, 3, 6, 12, 24].includes(after.speed);
+  if (!ok) throw new Error(JSON.stringify({ b0, during, t0, t1, after }));
+  return true;
+});
+
+await check("effects: every level draws, simple swaps the shader for a plain image, the choice is kept", async () => {
+  for (const level of ["Medium", "Low", "Simple, no animation", "High"]) {
+    await page.click(".tb-btn:has-text('View')");
+    await page.click(`.menu .mi:text-is("${level}")`);
+    await page.click(".tb-btn:has-text('View')");
+    await page.waitForTimeout(900);
+    const r = await st(() => ({ level: window.__store.getState().fxLevel, kept: localStorage.getItem("emberline.fx"), raster: window.__map.getLayoutProperty("fire-raster", "visibility") }));
+    const want = level.split(",")[0].toLowerCase();
+    if (r.level !== want || r.kept !== want || (want === "simple") !== (r.raster === "visible")) throw new Error(`${level}: ${JSON.stringify(r)}`);
+  }
+  await page.click(".tb-btn:has-text('View')");
+  await page.click(".menu .mi:text-is('Automatic')");
+  await page.keyboard.press("Escape");
+  return (await st(() => localStorage.getItem("emberline.fx"))) === null;
+});
+
+await check("the top bar and chart headers fit from 1100 to 1600 px in every language", async () => {
+  const bad = [];
+  for (const w of [1600, 1440, 1280, 1100])
+    for (const l of ["en", "pt", "es"]) {
+      await page.setViewportSize({ width: w, height: 860 });
+      await st((x) => window.__store.getState().set({ lang: x }), l);
+      await page.waitForTimeout(350);
+      const r = await page.evaluate(() => {
+        const bar = document.querySelector(".topbar");
+        const heads = [...document.querySelectorAll(".chart-h")].filter((h) => [...h.children].some((c) => c.getBoundingClientRect().right > h.getBoundingClientRect().right + 1));
+        return { bar: bar.scrollWidth - bar.clientWidth, heads: heads.map((h) => h.textContent) };
+      });
+      if (r.bar > 0 || r.heads.length) bad.push(`${w} ${l}: ${JSON.stringify(r)}`);
+    }
+  await page.setViewportSize({ width: 1600, height: 940 });
+  await st(() => window.__store.getState().set({ lang: "en" }));
+  if (bad.length) throw new Error(bad.join(" | "));
+  return true;
+});
+
+await check("story runs through every chapter", async () => {
+  await page.click("[data-action='tour']");
+  await page.click("[data-action='story-start']");
   let n = 0;
   while ((await page.locator(".tour-card").count()) && n < 20) {
     await page.waitForTimeout(700);
@@ -580,6 +721,7 @@ await check("Earth: globe of every fire, replay, selection, fly-in to a replay a
   const world = await page.waitForFunction(() => window.__store && window.__store.getState().index.length > 0, null, { timeout: 60000 }).then(() => st(() => window.__store.getState().worldPath));
   if (!world) return true; // build without the global scan: a bare visit opens the flagship replay
   await page.waitForFunction(() => window.__globe && window.__globe.getLayer("fire-core") && window.__globe.getGlobalState().frame > 0, null, { timeout: 60000 });
+  if (await page.locator(".welcome").count()) await page.click("[data-action='welcome-close']");
   await page.waitForFunction(() => window.__globe.queryRenderedFeatures({ layers: ["fire-core"] }).length > 100, null, { timeout: 60000 });
   await page.screenshot({ path: `${out}/globe.png` });
   const f0 = await st(() => window.__globe.getGlobalState().frame);
@@ -616,8 +758,10 @@ await check("Earth: globe of every fire, replay, selection, fly-in to a replay a
 // mobile
 const m = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 m.on("pageerror", (e) => errors.push(`mobile pageerror: ${e.message}`));
-await m.goto(`${base}?incident=palisades-2025`, { waitUntil: "domcontentloaded" });
-await m.waitForFunction(() => window.__map && window.__map.getLayer("fire"), null, { timeout: 60000 });
+if (part === parts || only) {
+  await m.goto(`${base}?incident=palisades-2025`, { waitUntil: "domcontentloaded" });
+  await m.waitForFunction(() => window.__map && window.__map.getLayer("fire"), null, { timeout: 60000 });
+}
 await check("mobile: everything fits, drawer opens", async () => {
   const overflow = await m.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   const offscreen = await m.evaluate(() => [...document.querySelectorAll(".topbar button, .topbar select")].filter((e) => {

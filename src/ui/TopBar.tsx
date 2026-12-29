@@ -1,10 +1,14 @@
+import { usePhrase } from "../phrases";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { useStore, type Mode } from "../store";
+import { useStore, type FxSetting, type Mode } from "../store";
+import { firstVisit } from "./Guide";
 import { useT, type Lang } from "../i18n";
 import { useFmt } from "../lib/format";
 import { Dropdown } from "./common";
 import { Icon } from "./icons";
 import { ExportMenu } from "./ExportMenu";
+import { startCinema } from "./Cinema";
 
 export function TopBar() {
   const b = useStore((s) => s.bundle);
@@ -13,11 +17,14 @@ export function TopBar() {
   const liveCount = useStore((s) => s.index.filter((i) => i.live).length);
   const hasWorld = useStore((s) => !!s.worldPath);
   const st = useStore(
-    useShallow((s) => ({ view3d: s.view3d, exaggeration: s.exaggeration, units: s.units, tz: s.tz, theme: s.theme, compare: s.compare, layers: s.layers, sheetOpen: s.sheetOpen })),
+    useShallow((s) => ({ view3d: s.view3d, exaggeration: s.exaggeration, units: s.units, tz: s.tz, theme: s.theme, compare: s.compare, layers: s.layers, sheetOpen: s.sheetOpen, fx: s.fx, fxLevel: s.fxLevel })),
   );
   const t = useT();
+  const w = usePhrase();
   const fmt = useFmt();
   const set = useStore.getState().set;
+  const bar = useRef<HTMLElement>(null);
+  useFit(bar);
   if (!b) return <header className="topbar" />;
   const t0 = Date.parse(b.meta.t0) / 1000;
   const t1 = Date.parse(b.meta.end) / 1000;
@@ -30,7 +37,7 @@ export function TopBar() {
   ];
 
   return (
-    <header className="topbar">
+    <header className="topbar" ref={bar}>
       <h1 className="brand">
         <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
           <defs>
@@ -63,13 +70,13 @@ export function TopBar() {
         <Icon name="calendar" size={14} /> {fmt.date(t0)} · {days} d
       </span>
       {liveCount > 0 && (
-        <button className="tb-live" onClick={() => set({ panel: "incidents", pickerTab: "live" })} title="Fires burning now, found by scanning every VIIRS fire pixel on Earth" aria-label={`${liveCount} burning now`}>
+        <button className="tb-live" onClick={() => set({ panel: "incidents", pickerTab: "live" })} title={w("Fires burning now, found by scanning every VIIRS fire pixel on Earth")} aria-label={t("burning_now").replace("{n}", String(liveCount))}>
           <span className="live-dot" />
-          <span className="lbl">{liveCount} burning now</span>
+          <span className="lbl">{t("burning_now").replace("{n}", String(liveCount))}</span>
           <span className="sm">{liveCount}</span>
         </button>
       )}
-      <nav className="modes" aria-label="Mode">
+      <nav className="modes" aria-label={w("Mode")}>
         {modes.map((m) => (
           <button key={m.id} className={mode === m.id ? "on" : ""} onClick={() => set({ mode: m.id, follow: null, selectedDrone: m.id === "drones" ? useStore.getState().selectedDrone ?? "UAV-02" : useStore.getState().selectedDrone })} aria-pressed={mode === m.id}>
             <Icon name={m.icon} size={14} />
@@ -90,12 +97,15 @@ export function TopBar() {
       >
         {(close) => (
           <>
-            <div className="mh">Map</div>
+            <div className="mh">{t("m_map")}</div>
             <button className={`mi ${!st.view3d ? "on" : ""}`} onClick={() => (set({ view3d: false }), close())}>
-              2D map
+              {t("m_2d")}
             </button>
             <button className={`mi ${st.view3d ? "on" : ""}`} onClick={() => (set({ view3d: true }), close())}>
-              3D terrain
+              {t("m_3d")}
+            </button>
+            <button className="mi" onClick={() => (close(), startCinema())}>
+              <Icon name="film" size={14} /> {t("cinema")} <span className="k">C</span>
             </button>
             <div className="mh">{t("exaggeration")}</div>
             {[1, 1.6, 2.5].map((x) => (
@@ -104,7 +114,15 @@ export function TopBar() {
               </button>
             ))}
             <hr />
-            <div className="mh">Units</div>
+            <div className="mh">{t("fx")}</div>
+            {(["auto", "high", "medium", "low", "simple"] as FxSetting[]).map((x) => (
+              <button key={x} className={`mi ${st.fx === x ? "on" : ""}`} onClick={() => setFx(x)}>
+                {t(`fx_${x}`)}
+                {x === "auto" && st.fx === "auto" && <span className="k">{t(`fx_${st.fxLevel}`)}</span>}
+              </button>
+            ))}
+            <hr />
+            <div className="mh">{t("m_units")}</div>
             <button className={`mi ${st.units === "metric" ? "on" : ""}`} onClick={() => set({ units: "metric" })}>
               {t("units_metric")} (ha, km/h, °C)
             </button>
@@ -118,7 +136,7 @@ export function TopBar() {
             <button className={`mi ${st.tz === "utc" ? "on" : ""}`} onClick={() => set({ tz: "utc" })}>
               UTC
             </button>
-            <div className="mh">Language</div>
+            <div className="mh">{t("language")}</div>
             {(["en", "pt", "es"] as Lang[]).map((l) => (
               <button key={l} className={`mi ${lang === l ? "on" : ""}`} onClick={() => set({ lang: l })}>
                 {l === "en" ? "English" : l === "pt" ? "Português" : "Español"}
@@ -190,7 +208,7 @@ export function TopBar() {
       <div className="tb-right">
         <select
           className="speed hide-sm"
-          aria-label="Language"
+          aria-label={t("language")}
           value={lang}
           onChange={(e) => set({ lang: e.target.value as Lang })}
           style={{ marginLeft: 0 }}
@@ -199,16 +217,67 @@ export function TopBar() {
           <option value="pt">PT</option>
           <option value="es">ES</option>
         </select>
-        <button className="btn primary sm" onClick={() => set({ tour: 0, playing: false })}>
-          <Icon name="play" size={11} /> <span className="lbl">{t("tour")}</span>
-        </button>
+        <TourButton />
         <button className="icon-btn hide-sm" onClick={() => set({ panel: "about" })} aria-label={t("about")} title={t("about")}>
           <Icon name="info" size={17} />
         </button>
-        <button className="icon-btn mobile-only" onClick={() => set({ sheetOpen: !st.sheetOpen })} aria-label="Panel">
+        <button className="icon-btn mobile-only" onClick={() => set({ sheetOpen: !st.sheetOpen })} aria-label={w("Panel")}>
           <Icon name="menu" size={17} />
         </button>
       </div>
     </header>
+  );
+}
+
+/** Drops the least important parts of the bar, one step at a time, until the rest fits (any language, any name). */
+function useFit(ref: React.RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      for (let k = 0; k <= 8; k++) {
+        el.dataset.fit = "f12345678".slice(0, k + 1);
+        if (el.scrollWidth <= el.clientWidth) break;
+      }
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    void document.fonts?.ready.then(fit);
+    return () => ro.disconnect();
+  });
+}
+
+function setFx(fx: FxSetting) {
+  try {
+    if (fx === "auto") localStorage.removeItem("emberline.fx");
+    else localStorage.setItem("emberline.fx", fx);
+  } catch {
+    /* storage can be blocked; the choice still holds for this visit */
+  }
+  useStore.getState().set({ fx });
+}
+
+/** Opens the welcome dialog; on someone's first visit through a shared link it also says so. */
+export function TourButton({ className = "btn primary sm" }: { className?: string }) {
+  const t = useT();
+  const busy = useStore((s) => s.welcome || s.guide != null || s.tour != null);
+  const [hint, setHint] = useState(firstVisit);
+  useEffect(() => {
+    if (busy) return setHint(false);
+    const tm = setTimeout(() => setHint(false), 14000);
+    return () => clearTimeout(tm);
+  }, [busy]);
+  return (
+    <span className="tour-btn">
+      <button className={className} onClick={() => useStore.getState().set({ welcome: true, playing: false })} data-action="tour">
+        <Icon name="route" size={13} /> <span className="lbl">{t("tour")}</span>
+      </button>
+      {hint && !busy && (
+        <button className="tour-hint" onClick={() => useStore.getState().set({ welcome: true, playing: false })}>
+          {t("gd_hint")}
+        </button>
+      )}
+    </span>
   );
 }

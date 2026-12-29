@@ -1,3 +1,4 @@
+import { usePhrase } from "../phrases";
 import { useMemo, useState } from "react";
 import { useStore, timeRange } from "../store";
 import { useT } from "../i18n";
@@ -96,7 +97,7 @@ function Charts() {
         ) : (
           <TimeChart
             title={t("c_frp")}
-            unit="MW · VIIRS"
+            unit="MW"
             prov="real"
             kind="bars"
             color="#e03131"
@@ -123,8 +124,8 @@ function Charts() {
     });
     return (
       <div className="charts">
-        <TimeChart title={t("c_hotspots")} unit="count" prov="derived" kind="step" series={hot} domain={domain} nights={nights} csvName={`${b.meta.id}-active-hotspots.csv`} dimFuture />
-        <TimeChart title="Strongest hot spot" unit="MW" prov="real" kind="line" color="#e03131" series={maxFrp} domain={domain} nights={nights} csvName={`${b.meta.id}-strongest-hotspot.csv`} dimFuture fmt={(v) => `${fmt.num(v)} MW`} />
+        <TimeChart title={t("c_hotspots")} unit={t("c_count")} prov="derived" kind="step" series={hot} domain={domain} nights={nights} csvName={`${b.meta.id}-active-hotspots.csv`} dimFuture />
+        <TimeChart title={t("c_strongest")} unit="MW" prov="real" kind="line" color="#e03131" series={maxFrp} domain={domain} nights={nights} csvName={`${b.meta.id}-strongest-hotspot.csv`} dimFuture fmt={(v) => `${fmt.num(v)} MW`} />
         <TimeChart title={`${t("c_battery")} · ${DRONES[di].id}`} unit="% · 12 h" prov="sim" kind="line" color="#7048e8" series={batt} domain={[qt - 9 * 3600, qt + 3 * 3600]} nights={nights} csvName={`${b.meta.id}-${DRONES[di].id}-battery.csv`} dimFuture fmt={(v) => `${fmt.num(v)}%`} />
       </div>
     );
@@ -137,7 +138,7 @@ function Charts() {
     <div className="charts">
       <TimeChart title={t("c_dropped")} unit={fmt.volumeUnit} prov="sim" kind="step" color="#e03131" series={dropped} domain={domain} nights={nights} csvName={`${b.meta.id}-dropped.csv`} dimFuture fmt={(v) => `${fmt.num(v)} ${fmt.volumeUnit}`} />
       <TimeChart title={t("c_line")} unit={imperial ? "mi" : "km"} prov="sim" kind="area" color="#5c4630" series={line} domain={domain} nights={nights} csvName={`${b.meta.id}-line.csv`} dimFuture fmt={(v) => `${fmt.num(v, 1)} ${imperial ? "mi" : "km"}`} />
-      <TimeChart title={t("c_personnel")} unit="count" prov="sim" kind="area" color="#2f9e44" series={pers} domain={domain} nights={nights} csvName={`${b.meta.id}-personnel.csv`} dimFuture />
+      <TimeChart title={t("c_personnel")} unit={t("c_count")} prov="sim" kind="area" color="#2f9e44" series={pers} domain={domain} nights={nights} csvName={`${b.meta.id}-personnel.csv`} dimFuture />
     </div>
   );
 }
@@ -148,6 +149,7 @@ function EventsList() {
   const lang = useStore((s) => s.lang);
   const sel = useStore((s) => s.selectedEvent);
   const time = useStore((s) => Math.floor(s.time / 1800) * 1800);
+  const w = usePhrase();
   const t = useT();
   const fmt = useFmt();
   const [q, setQ] = useState("");
@@ -168,7 +170,7 @@ function EventsList() {
     <div className="events">
       <div className="events-h">
         {title}
-        <span className="badge" title="events so far">{past}</span>
+        <span className="badge" title={w("Events so far")}>{past}</span>
         {mode === "resources" && <Chip p="sim" />}
         <label className="find">
           <Icon name="search" size={13} />

@@ -295,6 +295,22 @@ export class OpsSim {
     return { spec: u, pos, heading, altAgl: alt, status, airborne: true };
   }
 
+  /** The sortie an aircraft is flying at t: base, start and end of the drop. Null when it is not working. */
+  sortie(u: UnitSpec, t: number): { base: LngLat; a: LngLat; z: LngLat } | null {
+    const legs = this.legs.get(u.id);
+    if (!legs?.length || !this.isDay(t)) return null;
+    let lo = 0;
+    let hi = legs.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (legs[mid].t0 <= t) lo = mid;
+      else hi = mid - 1;
+    }
+    if (t < legs[0].t0 || t > legs[lo].t1 + 7200) return null;
+    const k = lo - (lo % 4);
+    return legs[k + 1] ? { base: legs[k].from, a: legs[k].to, z: legs[k + 1].to } : null;
+  }
+
   /** Ground units are spread along the latest perimeter; crews and dozers ride the ends of the line. */
   groundState(u: UnitSpec, t: number, ring: Ring | null, lineEnds: [number, number] | null): UnitState {
     const onScene = t > this.first + u.responseH * 3600;

@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { usePhrase } from "../phrases";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Prov } from "../data/types";
 import { useT } from "../i18n";
 
 export function Chip({ p, title }: { p: Prov; title?: string }) {
   const t = useT();
+  const w = usePhrase();
   const label = { real: t("p_real"), derived: t("p_derived"), reported: t("p_reported"), external: t("p_external"), sim: t("p_sim"), model: t("p_model") }[p];
   const tips: Record<Prov, string> = {
     real: "Measured directly by a satellite or station",
@@ -14,16 +16,25 @@ export function Chip({ p, title }: { p: Prov; title?: string }) {
     model: "Projected by Emberline's spread model, calibrated on the observed fire and scored against what happened next",
   };
   return (
-    <span className={`chip ${p}`} title={title ?? tips[p]}>
+    <span className={`chip ${p}`} title={title ?? w(tips[p])}>
       {label}
     </span>
   );
 }
 
 /** Closes when clicking outside or pressing Escape. */
-export function Dropdown({ button, children, align = "left", className = "tb-btn", label }: { button: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right"; className?: string; label?: string }) {
+export function Dropdown({ button, children, align = "left", className = "tb-btn", label, guide }: { button: ReactNode; children: (close: () => void) => ReactNode; align?: "left" | "right"; className?: string; label?: string; guide?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  // a menu near the edge of the window slides back into view
+  useLayoutEffect(() => {
+    const m = menu.current;
+    if (!open || !m) return;
+    const r = m.getBoundingClientRect();
+    const dx = r.left < 8 ? 8 - r.left : Math.min(0, innerWidth - 8 - r.right);
+    if (dx) m.style.translate = `${Math.round(dx)}px 0`;
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
@@ -38,12 +49,12 @@ export function Dropdown({ button, children, align = "left", className = "tb-btn
     };
   }, [open]);
   return (
-    <div ref={ref} style={{ position: "relative" }}>
+    <div ref={ref} style={{ position: "relative" }} data-guide={guide}>
       <button className={className} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={label} onClick={() => setOpen((o) => !o)}>
         {button}
       </button>
       {open && (
-        <div className={`menu ${align === "right" ? "right" : ""}`} role="menu">
+        <div ref={menu} className={`menu ${align === "right" ? "right" : ""}`} role="menu">
           {children(() => setOpen(false))}
         </div>
       )}

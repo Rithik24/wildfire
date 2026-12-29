@@ -19,6 +19,8 @@ Emberline replays real wildfires. Every flame, hot spot and burn scar on the map
 
 It runs as a static site with no server, account or API key.
 
+**New here?** The welcome window offers a three-minute tour that walks across the real interface and says what each part is and what it is good for, in English, Portuguese or Spanish. The **Tour** button opens it again at any time.
+
 ## Incidents
 
 **Burning now.** Every 3 hours a GitHub Actions job scans **every VIIRS fire pixel on Earth** from the last 8 days: about 24,000 granules and 1.3 million fire pixels. It groups them into fire complexes and ranks them by size, compactness and recent activity. The 10 most significant (at most 2 per country, 350 km apart) are then rebuilt as full incidents, each with:
@@ -55,6 +57,12 @@ Click a fire to see its numbers and a NASA FIRMS link. For an incident, the glob
 ¹ Galician territory only; the fire also burned across the border into Portugal and merged with neighbouring fires. Ōfunato is small, with many pixels under cloud, and VIIRS sees too little of it.
 
 <table><tr>
+<td><img src="docs/img/tour.jpg" alt="The newcomer tour: the map is highlighted and a card explains how to read the fire and what it is useful for"></td>
+<td><img src="docs/img/cinema.jpg" alt="Cinema mode: the Park Fire full screen with the date, the burned area and the latest event as captions"></td>
+</tr><tr>
+<td><b>Tour.</b> Seventeen short stops on the live interface. Each one says what you are looking at and what to use it for.</td>
+<td><b>Cinema mode.</b> The whole fire in about 80 seconds, with the camera circling it and captions for the key moments.</td>
+</tr><tr>
 <td><img src="docs/img/globe.jpg" alt="Earth view: every VIIRS fire pixel on the planet over the last 8 days on a 3D globe, with the fires burning now"></td>
 <td><img src="docs/img/forecast.jpg" alt="Spread forecast for the Park Fire issued on 25 July, verified 24 h later against the observed growth"></td>
 </tr><tr>
@@ -118,7 +126,9 @@ Click a fire to see its numbers and a NASA FIRMS link. For an incident, the glob
   - reported facts with sources
 
   Hot-spot alerts and the Air Ops log have their own lists. Click any event to fly there.
-- **Tour.** A guided story of each incident, from first detection through the run, peak power, drones, response, severity and before/after.
+- **Take the tour.** Seventeen stops across the live interface, from the Earth view to sharing. Each one highlights a part, sets it up, and says what to use it for. Arrow keys, Esc and touch all work.
+- **Watch a fire's story.** A guided story of each incident, from first detection through the run, peak power, drones, response, severity and before/after.
+- **Cinema mode** (`C`). The interface steps aside, the whole fire plays through in about 80 seconds, and the camera circles it with captions for the date, the burned area and the key moments.
 - **Live FIRMS.** Overlay near-real-time NASA FIRMS detections on the current view with your free MAP_KEY. Jump to open wildfires from NASA EONET.
 - **Share and export.**
   - Copy a link that opens the same instant, mode, selection, layers, camera and spread forecast.
@@ -129,6 +139,18 @@ Click a fire to see its numbers and a NASA FIRMS link. For an incident, the glob
 - Accessible: keyboard shortcuts for everything on the timeline, labelled controls and dialogs, WCAG AA text contrast in both themes. An axe-core audit reports no violations.
 
 Keyboard: `Space` play/pause · `←`/`→` one hour (`Shift`: one day) · `[`/`]` key events · `,`/`.` passes · `1`/`2`/`3` modes · `F` forecast · `D` 3D · `R` reset view · `G` Earth view · `?` all shortcuts · `Esc` close.
+
+## The picture
+
+The fire is drawn on the graphics card, straight from the arrival-time grid:
+
+- **Ground.** A shader fits the burn to the terrain pixel by pixel: a white-hot edge, cooling embers, then char that keeps the texture of the land.
+- **Flames, sparks and smoke.** Flames stand along the advancing edge and lean with the wind. Smoke is a lit, volumetric cloud that casts a shadow and glows from below at night.
+- **Aircraft, drones and drops.** Modelled in 3D, with rotors, navigation lights, trails and falling retardant.
+- **Drone camera.** A second renderer that marches rays through the real terrain, in ordinary light or in infrared, where heat shines through smoke.
+- **Earth.** Atmosphere, stars, city lights and the glow of every fire on the night side.
+
+The *Effects* setting in the View menu goes from *High* to *Simple*. On *Automatic* it steps down by itself when frames arrive late, falls back to *Simple* if a graphics driver refuses a shader, and respects the system's reduced-motion setting. What is measured and what is drawn is set out under *Methods & sources* in the app.
 
 ## How it works
 
@@ -247,9 +269,10 @@ npm run typecheck
 npm run build && npx vite preview --port 4173 &
 npm i --no-save playwright && npx playwright install chromium
 npm run smoke                    # opens every incident in Chromium, walks the 3 modes, checks layers and errors
-npm run e2e                      # drives every control (41 checks): timeline, keyboard, layers, menus, camera,
+npm run e2e                      # drives every control (46 checks): timeline, keyboard, layers, menus, camera,
                                  # spread forecast and hindcast, fire weather, compare fires, exports and video,
-                                 # share links, languages, tour, incident picker, Earth view, live fires, mobile
+                                 # share links, languages, tour, story, cinema mode, effects, incident picker, Earth view,
+                                 # live fires, mobile. PART=1/3 … PART=3/3 split it over three processes
 npm i --no-save axe-core && npm run a11y   # axe-core audit of every mode, theme, dialog and the Earth view
 node scripts/hindcast.mjs        # re-scores the spread model on every archive fire
 ```
@@ -287,5 +310,6 @@ CI (`.github/workflows/ci.yml`) runs the typecheck, the build and the pipeline t
 - AWS Terrain Tiles (Mapzen terrarium; SRTM, USGS 3DEP and others).
 - ESA WorldCover 10 m 2021 v200 (CC BY 4.0), © ESA WorldCover project.
 - Land outlines for the globe: Natural Earth (public domain).
+- City lights: [GeoNames](https://www.geonames.org) places (CC BY 4.0), packed by `pipeline/make_cities.py`.
 - Basemap imagery and labels © Esri and its partners.
 - Reported facts link to their sources in the app: CAL FIRE, InciWeb, NASA Earth Observatory, Xunta de Galicia, City of Malibu, CBC, Mongabay, NBC Los Angeles, LAist, Spectrum News, NSPR, Firehouse, Al Jazeera, Anadolu, Euronews, Ta Nea, The Objective, Wikipedia.
