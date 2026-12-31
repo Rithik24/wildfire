@@ -154,7 +154,7 @@ export function TopBar() {
               className="mi"
               onClick={() => {
                 set({ follow: null });
-                useStore.getState().flyTo({ bounds: b.meta.bbox, pitch: st.view3d ? 52 : 0, bearing: -12 });
+                useStore.getState().flyTo({ fire: true, pitch: st.view3d ? 58 : 0 });
                 close();
               }}
             >
@@ -237,7 +237,9 @@ function useFit(ref: React.RefObject<HTMLElement | null>) {
     const fit = () => {
       for (let k = 0; k <= 8; k++) {
         el.dataset.fit = "f12345678".slice(0, k + 1);
-        if (el.scrollWidth <= el.clientWidth) break;
+        // the padding counts too: the last button must not touch the edge
+        const edge = el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight);
+        if (el.scrollWidth <= el.clientWidth && [...el.children].every((c) => c.getBoundingClientRect().right <= edge + 1)) break;
       }
     };
     fit();

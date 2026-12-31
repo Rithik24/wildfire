@@ -2755,11 +2755,10 @@ td > .linkish {
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 900px) {
+  /* the player and the sheet fill the bottom: credits go under the header */
   .globe .maplibregl-ctrl-bottom-right {
-    bottom: 46vh;
-  }
-  .globe:has(.globe-panel.collapsed) .maplibregl-ctrl-bottom-right {
-    bottom: 64px;
+    top: 50px;
+    bottom: auto;
   }
 }
 

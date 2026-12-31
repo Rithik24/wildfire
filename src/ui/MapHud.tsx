@@ -1,6 +1,6 @@
 import { usePhrase } from "../phrases";
 import { startCinema } from "./Cinema";
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useState } from "react";
 import type maplibregl from "maplibre-gl";
 import { useStore, useQuantTime } from "../store";
 import { useT } from "../i18n";
@@ -12,7 +12,7 @@ import { Icon } from "./icons";
 import { DroneCam } from "./DroneCam";
 import { PROGRESSION_STOPS, SEVERITY_LEGEND } from "../map/fireCanvas";
 
-export function MapHud({ mapRef }: { mapRef: RefObject<maplibregl.Map | null> }) {
+export function MapHud({ map }: { map: maplibregl.Map | null }) {
   const view3d = useStore((s) => s.view3d);
   const hover = useStore((s) => s.hover);
   const layers = useStore((s) => s.layers);
@@ -26,20 +26,19 @@ export function MapHud({ mapRef }: { mapRef: RefObject<maplibregl.Map | null> })
   const [pitch, setPitch] = useState(0);
 
   useEffect(() => {
-    const m = mapRef.current;
-    if (!m) return;
+    if (!map) return;
     const on = () => {
-      setBearing(m.getBearing());
-      setPitch(m.getPitch());
+      setBearing(map.getBearing());
+      setPitch(map.getPitch());
     };
-    m.on("rotate", on);
-    m.on("pitch", on);
+    map.on("rotate", on);
+    map.on("pitch", on);
     on();
     return () => {
-      m.off("rotate", on);
-      m.off("pitch", on);
+      map.off("rotate", on);
+      map.off("pitch", on);
     };
-  }, [mapRef, b]);
+  }, [map]);
 
   const w = weatherAt(b, time);
   const sun = sunPosition(time, b.meta.center[0], b.meta.center[1]);
@@ -52,7 +51,7 @@ export function MapHud({ mapRef }: { mapRef: RefObject<maplibregl.Map | null> })
           className="hud-box compass"
           title={w_("Reset north")}
           aria-label={w_("Reset north")}
-          onClick={() => mapRef.current?.easeTo({ bearing: 0, duration: 600 })}
+          onClick={() => map?.easeTo({ bearing: 0, duration: 600 })}
         >
           <svg width="30" height="30" viewBox="0 0 30 30" style={{ transform: `rotate(${-bearing}deg) rotateX(${pitch * 0.6}deg)` }}>
             <path d="M15 3 19 15H11z" fill="var(--accent-2)" />
@@ -119,10 +118,10 @@ export function MapHud({ mapRef }: { mapRef: RefObject<maplibregl.Map | null> })
           </button>
         </div>
         <div className="hud-box hud-btns">
-          <button aria-label={t("zoom_out")} title={t("zoom_out")} onClick={() => mapRef.current?.zoomOut()}>
+          <button aria-label={t("zoom_out")} title={t("zoom_out")} onClick={() => map?.zoomOut()}>
             −
           </button>
-          <button aria-label={t("zoom_in")} title={t("zoom_in")} onClick={() => mapRef.current?.zoomIn()}>
+          <button aria-label={t("zoom_in")} title={t("zoom_in")} onClick={() => map?.zoomIn()}>
             +
           </button>
         </div>
@@ -132,7 +131,7 @@ export function MapHud({ mapRef }: { mapRef: RefObject<maplibregl.Map | null> })
             title={t("reset_view")}
             onClick={() => {
               useStore.getState().set({ follow: null });
-              useStore.getState().flyTo({ bounds: b.meta.bbox, pitch: view3d ? 52 : 0, bearing: -12 });
+              useStore.getState().flyTo({ fire: true, pitch: view3d ? 58 : 0 });
             }}
           >
             <Icon name="target" size={15} />

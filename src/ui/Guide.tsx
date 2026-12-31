@@ -60,7 +60,7 @@ function flyToHead(zoomBy = 0, pitch = 58) {
 const STEPS: Step[] = [
   { id: "earth", icon: "globe", at: [".globe-panel"], globe: true },
   { id: "week", icon: "play", at: [".globe-player"], globe: true, setup: () => window.dispatchEvent(new CustomEvent("emberline:globe-play")) },
-  { id: "map", icon: "flame", at: [".map-wrap"], mode: "incident", setup: () => (st().setTime(bigMoment()), flyToHead()) },
+  { id: "map", icon: "flame", at: [".map-wrap"], mode: "incident", setup: () => (st().setTime(bigMoment()), st().flyTo({ fire: true, duration: 2600 })) },
   {
     id: "time",
     icon: "clock",
@@ -109,7 +109,7 @@ const STEPS: Step[] = [
   },
   { id: "fires", icon: "pin", at: [".tb-incident"], mode: "incident", setup: () => st().setTime(bigMoment()) },
   { id: "share", icon: "share", at: ['[data-guide="share"]'], mode: "incident" },
-  { id: "end", icon: "flame", at: [], mode: "incident", setup: () => st().flyTo({ bounds: st().bundle!.meta.bbox, pitch: 52, bearing: -12, duration: 2400 }) },
+  { id: "end", icon: "flame", at: [], mode: "incident", setup: () => st().flyTo({ fire: true, duration: 2400 }) },
 ];
 
 /** Early afternoon on the day after the peak: aircraft are up. */

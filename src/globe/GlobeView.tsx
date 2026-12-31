@@ -9,6 +9,7 @@ import type { IncidentIndexItem, WorldComplex } from "../data/types";
 import { Icon } from "../ui/icons";
 import { TourButton } from "../ui/TopBar";
 import { selectIncident } from "../app-actions";
+import { foldAttribution } from "../lib/attribution";
 import { softwareGl } from "../lib/gl";
 import { Space } from "./space";
 import { loadGlobe, MERC_LAT, paintNight, REGIONS, type GlobeData } from "./data";
@@ -140,6 +141,7 @@ function Globe() {
       canvasContextAttributes: { antialias: true },
     });
     map.setPadding(fit.padding);
+    if (innerWidth <= 900) foldAttribution(map);
     mapRef.current = map;
     (window as unknown as { __globe: maplibregl.Map }).__globe = map;
     const stopSpin = () => setSpin(false);

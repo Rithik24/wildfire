@@ -4,7 +4,7 @@
 
 **Watch a wildfire grow hour by hour, track its hot spots with a drone fleet and rehearse the firefighting response, all rebuilt from open satellite data.**
 
-![Park Fire, night of 25–26 July 2024: the front running north on 3D terrain, smoke drifting with the observed wind](docs/img/hero.jpg)
+![Park Fire, night of 25–26 July 2024: the fire front on 3D terrain, with tracked hot spots and drones overhead](docs/img/hero.jpg)
 
 Emberline replays real wildfires. Every flame, hot spot and burn scar on the map comes from NASA/NOAA satellites and the Copernicus programme. Each number shows where it came from:
 
@@ -145,7 +145,8 @@ Keyboard: `Space` play/pause · `←`/`→` one hour (`Shift`: one day) · `[`/`
 The fire is drawn on the graphics card, straight from the arrival-time grid:
 
 - **Ground.** A shader fits the burn to the terrain pixel by pixel: a white-hot edge, cooling embers, then char that keeps the texture of the land.
-- **Flames, sparks and smoke.** Flames stand along the advancing edge and lean with the wind. Smoke is a lit, volumetric cloud that casts a shadow and glows from below at night.
+- **Flames, sparks and smoke.** Flames stand along the advancing edge and lean with the wind; up close they join into a burning front. Smoke rises in columns that lean with the wind, brighter on the side facing the sun. It casts a shadow and glows from below at night.
+- **Camera.** Each fire opens close in, framed on what has burned so far and turned to the side that shows it largest, then drifts slowly around it until you take over. `R` returns to that view at any time.
 - **Aircraft, drones and drops.** Modelled in 3D, with rotors, navigation lights, trails and falling retardant.
 - **Drone camera.** A second renderer that marches rays through the real terrain, in ordinary light or in infrared, where heat shines through smoke.
 - **Earth.** Atmosphere, stars, city lights and the glow of every fire on the night side.
@@ -269,7 +270,7 @@ npm run typecheck
 npm run build && npx vite preview --port 4173 &
 npm i --no-save playwright && npx playwright install chromium
 npm run smoke                    # opens every incident in Chromium, walks the 3 modes, checks layers and errors
-npm run e2e                      # drives every control (46 checks): timeline, keyboard, layers, menus, camera,
+npm run e2e                      # drives every control (48 checks): timeline, keyboard, layers, menus, camera,
                                  # spread forecast and hindcast, fire weather, compare fires, exports and video,
                                  # share links, languages, tour, story, cinema mode, effects, incident picker, Earth view,
                                  # live fires, mobile. PART=1/3 … PART=3/3 split it over three processes

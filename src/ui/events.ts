@@ -23,7 +23,7 @@ const L = {
     growth_fast: "Fastest growth between passes",
     growth_day: "Largest daily growth",
     night: "Night-time run",
-    milestone: (p: string) => `${p} of the final burned area`,
+    milestone: (p: string, live?: boolean) => (live ? `${p} of the area burned so far` : `${p} of the final burned area`),
     slowing: "Growth slows below 1% a day",
     metar_fire: "Airport weather report mentions the fire",
     metar_smoke: "Smoke (FU) reported at the airport",
@@ -39,7 +39,7 @@ const L = {
     growth_fast: "Crescimento mais rápido entre passagens",
     growth_day: "Maior crescimento diário",
     night: "Avanço noturno",
-    milestone: (p: string) => `${p} da área queimada final`,
+    milestone: (p: string, live?: boolean) => (live ? `${p} da área queimada até agora` : `${p} da área queimada final`),
     slowing: "Crescimento abaixo de 1% ao dia",
     metar_fire: "Boletim meteorológico do aeroporto cita o incêndio",
     metar_smoke: "Fumaça (FU) registrada no aeroporto",
@@ -55,7 +55,7 @@ const L = {
     growth_fast: "Crecimiento más rápido entre pasadas",
     growth_day: "Mayor crecimiento diario",
     night: "Avance nocturno",
-    milestone: (p: string) => `${p} del área quemada final`,
+    milestone: (p: string, live?: boolean) => (live ? `${p} del área quemada hasta ahora` : `${p} del área quemada final`),
     slowing: "El crecimiento baja del 1% diario",
     metar_fire: "El parte meteorológico del aeropuerto menciona el incendio",
     metar_smoke: "Humo (FU) reportado en el aeropuerto",
@@ -103,7 +103,7 @@ export function eventsForMode(b: IncidentBundle, mode: Mode, lang: Lang): UiEven
       else if (e.kind === "frp") title = tr.frp;
       else if (e.kind === "growth") title = e.title.startsWith("Largest") ? `${tr.growth_day}` : tr.growth_fast;
       else if (e.kind === "night") title = tr.night;
-      else if (e.kind === "milestone") title = tr.milestone(e.title.split(" ")[0]);
+      else if (e.kind === "milestone") title = tr.milestone(e.title.split(" ")[0], !!b.meta.live);
       else if (e.kind === "slowing") title = tr.slowing;
       out.push({ t: e.t, kind: e.kind, title, detail: tellDetail(e.detail, lang), prov: e.prov, major: e.kind !== "night" });
     }

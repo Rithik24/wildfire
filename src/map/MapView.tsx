@@ -1,10 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import maplibregl, { type GeoJSONSource, type StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useStore, type FxLevel, type LayerId } from "../store";
 import { FireCanvas } from "./fireCanvas";
 import { Scene3D, type ObjKind, type SceneFrame, type ScreenLabel } from "./scene3d";
+import { foldAttribution } from "../lib/attribution";
 import { softwareGl } from "../lib/gl";
+import { frameFire } from "./framing";
 import { FxContext } from "./fx/context";
 import { FireGround } from "./fx/ground";
 import { activeHotspots, areaAt, cellAt, detectionRange, FRONT_WINDOW_S, frontGeometry, gridToLngLat, plumeAt, smokeSources, windToward } from "../data/analytics";
@@ -90,6 +92,7 @@ export function MapView() {
   const el = useRef<HTMLDivElement>(null);
   const labelsEl = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const [map, setMap] = useState<maplibregl.Map | null>(null);
   const bundle = useStore((s) => s.bundle);
 
   useEffect(() => {
@@ -109,6 +112,7 @@ export function MapView() {
       canvasContextAttributes: { antialias: true, preserveDrawingBuffer: false },
     });
     mapRef.current = map;
+    setMap(map);
     (window as unknown as { __map: maplibregl.Map }).__map = map;
     map.addControl(new maplibregl.ScaleControl({ unit: st.units === "imperial" ? "imperial" : "metric" }), "bottom-right");
 
@@ -277,17 +281,7 @@ export function MapView() {
       scene.onLabels = applyLabels;
       ready = true;
       readyAt = performance.now();
-      // start with the attribution folded into its (i) button so it never covers the map controls;
-      // MapLibre unfolds it once, whenever the first credited source arrives
-      const fold = () => {
-        const box = el.current?.querySelector(".maplibregl-ctrl-attrib.maplibregl-compact-show");
-        if (!box) return;
-        box.classList.remove("maplibregl-compact-show");
-        map.off("sourcedata", later);
-      };
-      const later = () => setTimeout(fold, 0);
-      map.on("sourcedata", later);
-      later();
+      foldAttribution(map);
       applyView();
       applyLayers();
       arrive();
@@ -375,13 +369,28 @@ export function MapView() {
       scene.invalidateElevation();
     }
 
-    /** Settle onto the fire from higher up (a shared link brings its own camera). */
-    function arrive() {
-      if (still || !st.view3d || new URLSearchParams(location.search).has("cam")) return;
+    /** The fire at the time on the clock, filling the map; the whole area before anything has burned. */
+    function fireShot(pitch: number, bearing?: number): { center: maplibregl.LngLatLike; zoom: number; pitch: number; bearing: number } {
+      const box = map.getContainer();
+      const shot = frameFire(b, useStore.getState().time, box.clientWidth, box.clientHeight, pitch, bearing);
+      if (shot) return shot;
       const fit = map.cameraForBounds(b.meta.bbox, { padding: 40 });
-      if (fit?.zoom == null) return;
-      map.jumpTo({ center: fit.center, zoom: fit.zoom - 1.1, pitch: 18, bearing: -48 });
-      map.easeTo({ center: fit.center, zoom: fit.zoom, pitch: 52, bearing: -12, duration: 3400, easing: (x) => 1 - Math.pow(1 - x, 3) });
+      return { center: fit?.center ?? b.meta.center, zoom: fit?.zoom ?? 9, pitch, bearing: bearing ?? (pitch ? -14 : 0) };
+    }
+
+    /** Settle onto the fire from higher up, then drift around it (a shared link brings its own camera). */
+    function arrive() {
+      if (new URLSearchParams(location.search).has("cam")) return;
+      const rest = fireShot(useStore.getState().view3d ? 58 : 0);
+      if (still || rest.pitch === 0) return void map.jumpTo(rest);
+      const shot = fireShot(rest.pitch, rest.bearing - 13);
+      map.jumpTo({ center: shot.center, zoom: shot.zoom - 1.7, pitch: 20, bearing: shot.bearing - 40 });
+      map.easeTo({ ...shot, duration: 4200, easing: (x) => 1 - Math.pow(1 - x, 3) });
+      map.once("moveend", () => {
+        // only if nobody took the camera on the way in; any drag, scroll or flight ends the drift
+        if (Math.abs(map.getZoom() - shot.zoom) > 0.01 || Math.abs(map.getBearing() - shot.bearing) > 0.1 || still) return;
+        map.easeTo({ ...fireShot(shot.pitch, shot.bearing + 26), duration: 24000, easing: (x) => 0.5 - 0.5 * Math.cos(Math.PI * x) });
+      });
     }
 
     function applyLayers() {
@@ -840,7 +849,9 @@ export function MapView() {
       if (s.mode !== p.mode || s.selectedDrone !== p.selectedDrone || s.selectedUnit !== p.selectedUnit) frame(true);
       if (s.camera && s.camera !== p.camera) {
         const c = s.camera;
-        if (c.bounds) {
+        if (c.fire) {
+          map.flyTo({ ...fireShot(c.pitch ?? 58, c.bearing), duration: c.duration ?? 1600, essential: true });
+        } else if (c.bounds) {
           map.fitBounds(c.bounds, { padding: 60, duration: c.duration ?? 1400, pitch: c.pitch ?? map.getPitch(), bearing: c.bearing ?? map.getBearing() });
         } else {
           map.flyTo({ center: c.center ?? map.getCenter(), zoom: c.zoom ?? map.getZoom(), pitch: c.pitch ?? map.getPitch(), bearing: c.bearing ?? map.getBearing(), duration: c.duration ?? 1600, essential: true });
@@ -902,6 +913,7 @@ export function MapView() {
       labelNodes.forEach((n) => n.remove());
       map.remove();
       mapRef.current = null;
+      setMap(null);
     };
   }, [bundle]);
 
@@ -909,7 +921,7 @@ export function MapView() {
     <div className="map-wrap">
       <div ref={el} className="map" />
       <div ref={labelsEl} className="map-labels" />
-      <MapHud mapRef={mapRef} />
+      <MapHud map={map} />
     </div>
   );
 }

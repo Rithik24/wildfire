@@ -38,7 +38,7 @@ export function stopCinema() {
   if (!s.cinema) return;
   s.set({ cinema: false, playing: false, speed: before?.speed ?? 3, mode: before?.mode ?? s.mode });
   const b = s.bundle;
-  if (b) setTimeout(() => useStore.getState().flyTo({ bounds: b.meta.bbox, pitch: 52, bearing: -12, duration: 1800 }), 350);
+  if (b) setTimeout(() => useStore.getState().flyTo({ fire: true, duration: 1800 }), 350);
 }
 
 export function Cinema() {

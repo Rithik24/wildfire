@@ -24,6 +24,7 @@ out vec2 vP;
 out vec4 vS;
 out float vW;
 out float vLight;
+out float vWall;
 void main() {
   vec4 c = uFull * vec4(iA.xyz, 1.0);
   float w = c.w;
@@ -33,7 +34,9 @@ void main() {
   float hp = clamp(hm / mpp, 4.5 + 6.5 * iB.x, 80.0) * flick; // CSS px
   // seen from far away flames are drawn larger than life; the light they give is not
   vLight = min(1.0, pow(1.9 * hm / mpp / hp, 1.5));
-  float wp = hp * (0.46 + 0.16 * iA.w);
+  // near the camera a flame is a stretch of burning edge with several tongues, not one teardrop
+  vWall = smoothstep(11.0, 30.0, hp);
+  float wp = hp * mix(0.46 + 0.16 * iA.w, 1.25 + 0.35 * iA.w, vWall);
   float tip = position.y * position.y;
   vec2 lean = uLean * hp * tip;
   vec2 off = vec2(position.x * wp + lean.x, (position.y * 1.12 - 0.10) * hp + lean.y);
@@ -52,6 +55,7 @@ in vec2 vP;
 in vec4 vS;
 in float vW;
 in float vLight;
+in float vWall;
 out vec4 outColor;
 uniform float uGain;
 void main() {
@@ -70,6 +74,15 @@ void main() {
   float body = 1.0 - smoothstep(0.0, 1.0, abs(x) / (0.62 * pow(max(1.0 - y, 0.0), 0.62) * smoothstep(-0.06, 0.16, y) + 0.05));
   float erode = smoothstep(0.10 + 0.62 * y, 0.62 + 0.42 * y, n1 * 0.6 + n2 * 0.55 + body * 0.35);
   float d = body * erode * smoothstep(1.0, 0.72, y);
+  if (vWall > 0.0) {
+    float xw = vP.x + (n2 - 0.5) * 0.30 * y;
+    float w1 = texture(uNoise, vec2(xw * 0.21 + seed * 7.0, seed * 3.0 - t * 0.22)).r;
+    float w2 = texture(uNoise, vec2(xw * 0.62 + seed * 5.0, y * 0.20 - t * 0.55)).g;
+    float w3 = texture(uNoise, vec2(xw * 1.30 + seed * 9.0, y * 0.55 - t * 1.05)).r;
+    float top = pow(max(0.0, 1.0 - vP.x * vP.x), 0.7) * (0.10 + 1.15 * smoothstep(0.28, 0.74, w1 * 0.45 + w2 * 0.55));
+    float lick = smoothstep(0.0, 0.26, top - y) * smoothstep(0.16 + 0.55 * y, 0.52 + 0.55 * y, w2 * 0.5 + w3 * 0.6 + 0.22);
+    d = mix(d, lick * smoothstep(-0.02, 0.10, y), vWall);
+  }
   float h = d * (2.7 - 1.7 * y) * (0.65 + 0.55 * vS.z);
   h *= vis * smoothstep(2.0, 16.0, vS.w);
 #ifdef EMISSIVE

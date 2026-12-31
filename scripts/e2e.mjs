@@ -68,6 +68,46 @@ await check("default opens on the peak-power overpass", async () => {
   return s.incidentId === "park-2024" && s.mode === "incident" && Math.abs(s.time - peak) < 3600;
 });
 
+await check("opens framed on the fire", async () => {
+  const f = await st(() => {
+    const m = window.__map;
+    const { bundle: b, time } = window.__store.getState();
+    const { t, width } = b.arrival;
+    const g = b.meta.grid;
+    const H = 20037508.342789244;
+    const box = m.getContainer();
+    let inside = 0;
+    let all = 0;
+    let x0 = 1;
+    let x1 = 0;
+    for (let i = 0; i < t.length; i += 37) {
+      if (!(t[i] <= time)) continue;
+      const x = g.x0 + ((i % width) + 0.5) * g.res_mercator;
+      const y = g.y1 - (Math.floor(i / width) + 0.5) * g.res_mercator;
+      const q = m.project([(x / H) * 180, (Math.atan(Math.sinh((y / H) * Math.PI)) * 180) / Math.PI]);
+      const [u, v] = [q.x / box.clientWidth, q.y / box.clientHeight];
+      all++;
+      if (u > 0 && u < 1 && v > 0 && v < 1) inside++;
+      x0 = Math.min(x0, u);
+      x1 = Math.max(x1, u);
+    }
+    return { inside: inside / all, span: x1 - x0 };
+  });
+  return f.inside > 0.97 && f.span > 0.4;
+});
+
+await check("compass and wind arrow follow the camera", async () => {
+  const turn = (sel) => page.locator(sel).evaluate((e) => Number(/rotate\((-?[\d.]+)deg\)/.exec(e.style.transform)[1]));
+  await st(() => window.__map.jumpTo({ bearing: 40 }));
+  await page.waitForTimeout(400);
+  const [c0, w0] = [await turn(".compass svg"), await turn(".wind svg")];
+  await st(() => window.__map.jumpTo({ bearing: 100 }));
+  await page.waitForTimeout(400);
+  const [c1, w1] = [await turn(".compass svg"), await turn(".wind svg")];
+  const gap = (a, b) => (((a - b) % 360) + 360) % 360;
+  return Math.round(c0) === -40 && Math.round(c1) === -100 && Math.round(gap(w0, w1)) === 60;
+});
+
 await check("play advances time, pause stops it", async () => {
   const t0 = (await store()).time;
   await page.keyboard.press(" ");

@@ -93,6 +93,8 @@ export interface Hover {
 }
 
 export interface CameraRequest {
+  /** frame the fire as it is at the current time */
+  fire?: boolean;
   center?: [number, number];
   zoom?: number;
   pitch?: number;

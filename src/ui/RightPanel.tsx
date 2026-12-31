@@ -681,7 +681,7 @@ function ResourcesPanel() {
               className="btn"
               onClick={() => {
                 useStore.getState().set({ follow: null });
-                useStore.getState().flyTo({ bounds: b.meta.bbox, pitch: 50, bearing: -12 });
+                useStore.getState().flyTo({ fire: true });
               }}
             >
               <Icon name="globe" size={14} /> {t("overview_cam")}

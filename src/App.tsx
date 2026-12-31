@@ -95,7 +95,7 @@ function useKeyboard() {
         case "r":
         case "R":
           s.set({ follow: null });
-          s.flyTo({ bounds: b.meta.bbox, pitch: s.view3d ? 52 : 0, bearing: -12 });
+          s.flyTo({ fire: true, pitch: s.view3d ? 58 : 0 });
           break;
         case "f":
         case "F":
