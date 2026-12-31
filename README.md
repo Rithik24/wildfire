@@ -270,7 +270,7 @@ npm run typecheck
 npm run build && npx vite preview --port 4173 &
 npm i --no-save playwright && npx playwright install chromium
 npm run smoke                    # opens every incident in Chromium, walks the 3 modes, checks layers and errors
-npm run e2e                      # drives every control (48 checks): timeline, keyboard, layers, menus, camera,
+npm run e2e                      # drives every control (49 checks): timeline, keyboard, layers, menus, camera,
                                  # spread forecast and hindcast, fire weather, compare fires, exports and video,
                                  # share links, languages, tour, story, cinema mode, effects, incident picker, Earth view,
                                  # live fires, mobile. PART=1/3 … PART=3/3 split it over three processes

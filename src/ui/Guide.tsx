@@ -7,6 +7,7 @@ import { DEFAULT_LAYERS, timeRange, useStore, type Mode } from "../store";
 import { useT, type Lang } from "../i18n";
 import { defaultTime, selectIncident } from "../app-actions";
 import { runForecast } from "../model/actions";
+import { observedUntil } from "../model/client";
 import { frontGeometry } from "../data/analytics";
 import { Icon } from "./icons";
 import { Chip } from "./common";
@@ -84,8 +85,9 @@ const STEPS: Step[] = [
     panel: true,
     setup: () => {
       const b = st().bundle!;
-      const t = Math.min(bigMoment() - 6 * 3600, timeRange(b)[1] - 26 * 3600);
-      st().setTime(Math.max(t, b.arrival.sorted[0] + 3 * 3600));
+      // the model is fitted to the 12 h before it is issued, and scored on the 12 h after
+      const t = Math.max(bigMoment() - 6 * 3600, b.arrival.sorted[0] + 13 * 3600);
+      st().setTime(Math.min(t, observedUntil(b) - 12.2 * 3600));
       if (st().forecast?.status !== "done") void runForecast(undefined, 12);
     },
   },
@@ -247,6 +249,24 @@ function trap(e: KeyboardEvent, el: HTMLElement | null) {
 
 /* ---------- the walk ---------- */
 
+/** Scroll the target into view, to a place where the card fits beside it. */
+function showBoth(el: HTMLElement, card: HTMLElement | null) {
+  const gap = 24;
+  const fits = () => {
+    const r = el.getBoundingClientRect();
+    const w = (card?.offsetWidth ?? 0) + gap;
+    const h = (card?.offsetHeight ?? 0) + gap;
+    if (r.top >= h || innerHeight - r.bottom >= h) return true;
+    // a phone never has room at the side; a panel still sliding in would look as if it did
+    return innerWidth >= 760 && (r.left >= w || innerWidth - r.right >= w);
+  };
+  for (const block of ["center", "end", "start"] as const) {
+    el.scrollIntoView({ block, behavior: "auto" });
+    if (fits()) return;
+  }
+  // too tall for both: its top stays in view and the card sits over the end
+}
+
 interface Box {
   x: number;
   y: number;
@@ -284,6 +304,7 @@ function Walk({ i }: { i: number }) {
   // put the app into the state this stop talks about
   useEffect(() => {
     let off = false;
+    let grow: ResizeObserver | undefined;
     (async () => {
       if (!step.globe && !(await ensureFire())) return;
       if (off) return;
@@ -302,12 +323,23 @@ function Walk({ i }: { i: number }) {
       await new Promise((r) => setTimeout(r, step.panel ? 280 : 60));
       if (off) return;
       const el = find(step.at);
-      if (step.panel || phone) el?.scrollIntoView({ block: "center", behavior: "auto" });
+      if (el && (step.panel || phone)) {
+        showBoth(el, card.current);
+        // a panel may grow when its results arrive
+        let h = el.offsetHeight;
+        grow = new ResizeObserver(() => {
+          if (Math.abs(el.offsetHeight - h) < 24) return;
+          h = el.offsetHeight;
+          showBoth(el, card.current);
+        });
+        grow.observe(el);
+      }
       setStageFor(step.id);
       card.current?.focus({ preventScroll: true });
     })();
     return () => {
       off = true;
+      grow?.disconnect();
     };
   }, [step, phone]);
 
@@ -440,7 +472,7 @@ function seat(b: Box | null, cw: number, ch: number, W: number, H: number): [num
   if (!b) return [(W - cw) / 2, (H - ch) / 2];
   const cx = (x: number) => Math.min(W - cw - m, Math.max(m, x));
   const cy = (y: number) => Math.min(H - ch - m, Math.max(m, y));
-  if (W < 760) return [(W - cw) / 2, b.y + b.h / 2 > H / 2 ? Math.max(m, Math.min(b.y - ch - m, H * 0.12)) : H - ch - m];
+  if (W < 760) return [(W - cw) / 2, b.y >= ch + m * 2 ? Math.min(b.y - ch - m, H * 0.12) : H - ch - m];
   const room = { r: W - b.x - b.w - m * 2 - cw, l: b.x - m * 2 - cw, t: b.y - m * 2 - ch, b: H - b.y - b.h - m * 2 - ch };
   if (room.r >= 0 && b.w < W * 0.6) return [b.x + b.w + m, cy(b.y + b.h / 2 - ch / 2)];
   if (room.l >= 0) return [b.x - cw - m, cy(b.y + b.h / 2 - ch / 2)];

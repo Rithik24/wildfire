@@ -137,9 +137,18 @@ export function ForecastCard() {
               </button>
             )}
           </p>
-          {r.calib.k === 0 ? (
-            <p className="note">{r.calib.reason === "no growth observed in the calibration window" ? t("fc_no_growth") : t("fc_no_front")}</p>
+          {!r.calib.ok ? (
+            // nothing to fit the model to: say so instead of showing a forecast of zero
+            <p className="note" data-fc="unfit">
+              {t(r.issue - b.arrival.sorted[0] < r.calib.windowH * 3600 ? "fc_too_young" : "fc_no_front")}
+            </p>
+          ) : r.calib.k === 0 ? (
+            <p className="note">{t("fc_no_growth")}</p>
           ) : null}
+        </>
+      )}
+      {r?.calib.ok && (
+        <>
           <div className="tiles">
             <div className="tile">
               <div className="lbl">{t("fc_predicted")}</div>

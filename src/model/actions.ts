@@ -18,9 +18,16 @@ export async function runForecast(issue?: number, horizonH?: number) {
   s.set({ forecast: { issue: T, horizonH: H, status: "running" }, forecastHorizon: H });
   if (!s.layers.forecast.on) s.setLayer("forecast", { on: true });
   try {
-    const result = await spreadModel(b).forecast(T, H);
-    if (seq !== fcSeq || useStore.getState().bundle !== b) return;
+    const model = spreadModel(b);
+    const current = () => seq === fcSeq && useStore.getState().bundle === b;
+    const result = await model.forecast(T, H);
+    if (!current()) return;
     useStore.getState().set({ forecast: { issue: T, horizonH: H, status: "done", result } });
+    if (result.terrain) return;
+    // the elevation was still loading: run it again with slopes, so a link always gives the same answer
+    if (!(await model.ready).dem || !current()) return;
+    const sloped = await model.forecast(T, H);
+    if (current()) useStore.getState().set({ forecast: { issue: T, horizonH: H, status: "done", result: sloped } });
   } catch (e) {
     if (seq !== fcSeq) return;
     useStore.getState().set({ forecast: { issue: T, horizonH: H, status: "error", error: (e as Error).message } });

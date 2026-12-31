@@ -506,13 +506,15 @@ await check("? lists keyboard shortcuts; D toggles 3D; G opens Earth", async () 
 await check("a forecast link re-runs the same forecast", async () => {
   await st(() => { const s = window.__store.getState(); s.set({ mode: "incident" }); s.setTime(Date.parse("2024-07-25T18:00:00Z") / 1000); });
   await page.locator('[data-action="forecast"]').click();
-  await page.waitForFunction(() => window.__store.getState().forecast?.status === "done", null, { timeout: 60000 });
+  // with terrain: a slow connection first shows a forecast without slopes, then replaces it
+  const sloped = () => { const f = window.__store?.getState().forecast; return f?.status === "done" && f.result.terrain; };
+  await page.waitForFunction(sloped, null, { timeout: 90000 });
   await page.waitForTimeout(700);
   const addr = await page.evaluate(() => location.search);
   const f0 = await st(() => { const f = window.__store.getState().forecast; return { issue: f.issue, h: f.horizonH, n: f.result.tau.filter((x) => x <= f.horizonH).length }; });
   const p2 = await ctx.newPage();
   await p2.goto(`${base}${addr}`, { waitUntil: "domcontentloaded" });
-  await p2.waitForFunction(() => window.__store?.getState().forecast?.status === "done", null, { timeout: 90000 });
+  await p2.waitForFunction(sloped, null, { timeout: 90000 });
   const f1 = await p2.evaluate(() => { const f = window.__store.getState().forecast; return { issue: f.issue, h: f.horizonH, n: f.result.tau.filter((x) => x <= f.horizonH).length, on: window.__store.getState().layers.forecast.on }; });
   await p2.close();
   await st(() => window.__store.getState().set({ forecast: null }));
@@ -814,6 +816,33 @@ await check("mobile: everything fits, drawer opens", async () => {
   await m.screenshot({ path: `${out}/mobile-drawer.png` });
   if (offscreen.length) throw new Error(`off-screen: ${offscreen.join(", ")}`);
   return !overflow && open === 1;
+});
+
+await check("mobile: the tour card leaves the top of each panel in view", async () => {
+  await m.evaluate(() => window.__store.getState().set({ guide: 0 }));
+  const covered = [];
+  for (const step of ["now", "layers", "weather", "forecast", "camera"]) {
+    for (let n = 0; n < 20; n++) {
+      await m.waitForSelector('.guide-card[data-settled="true"]', { timeout: 30000 });
+      if ((await m.getAttribute(".guide-card", "data-step")) === step) break;
+      await m.evaluate(() => window.__store.getState().set({ guide: window.__store.getState().guide + 1 }));
+      await m.waitForTimeout(150);
+    }
+    let hit = 1;
+    // the card and the ring glide into place
+    for (let n = 0; n < 25 && hit; n++) {
+      await m.waitForTimeout(300);
+      hit = await m.evaluate(() => {
+        const [a, b] = [".guide-card", ".guide-ring"].map((q) => document.querySelector(q).getBoundingClientRect());
+        if (b.width < 20) return 1;
+        const end = Math.min(b.bottom, b.top + 280);
+        return Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, end) - Math.max(a.top, b.top));
+      });
+    }
+    if (hit) covered.push(step);
+  }
+  await m.evaluate(() => window.__store.getState().set({ guide: null, sheetOpen: false, cameraOpen: false, mode: "incident" }));
+  if (covered.length) throw new Error(`covered: ${covered.join(", ")}`);
 });
 
 await check("mobile: Earth view fits, panel is a bottom sheet", async () => {

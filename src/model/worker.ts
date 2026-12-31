@@ -66,6 +66,16 @@ let cancelHindcast = 0;
 
 const HALF = 20037508.342789244;
 
+/** One elevation tile; a dropped connection gets two more tries. */
+async function loadTile(url: string): Promise<Float32Array | null> {
+  for (const wait of [0, 700, 2100]) {
+    if (wait) await new Promise((r) => setTimeout(r, wait));
+    const t = await decodeTile(url);
+    if (t) return t;
+  }
+  return null;
+}
+
 async function decodeTile(url: string): Promise<Float32Array | null> {
   try {
     const r = await fetch(url);
@@ -102,15 +112,15 @@ async function loadDem(m: InitMsg): Promise<Float32Array | null> {
   const nx = tx1 - tx0 + 1;
   const ny = ty1 - ty0 + 1;
   const jobs: Promise<Float32Array | null>[] = [];
-  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) jobs.push(decodeTile(m.demUrl.replace("{z}", String(z)).replace("{x}", String(tx)).replace("{y}", String(ty))));
+  for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) jobs.push(loadTile(m.demUrl.replace("{z}", String(z)).replace("{x}", String(tx)).replace("{y}", String(ty))));
   const tiles = await Promise.all(jobs);
-  if (tiles.every((t) => !t)) return null;
+  // a hole would read as sea level and put cliffs around it: better no slope at all
+  if (tiles.some((t) => !t)) return null;
   const dem = new Float32Array(W * H);
   const sample = (px: number, py: number): number => {
     const tx = Math.min(nx - 1, Math.max(0, Math.floor(px / 256)));
     const ty = Math.min(ny - 1, Math.max(0, Math.floor(py / 256)));
-    const t = tiles[ty * nx + tx];
-    if (!t) return 0;
+    const t = tiles[ty * nx + tx]!;
     const u = Math.min(255, Math.max(0, Math.round(px - tx * 256 - 0.5)));
     const v = Math.min(255, Math.max(0, Math.round(py - ty * 256 - 0.5)));
     return t[v * 256 + u];
@@ -152,9 +162,11 @@ async function handle(m: InitMsg | Request) {
   if (!grid || !wx || !init) return reply({ type: "error", req: m.req, message: "model not initialised" });
   try {
     if (m.type === "forecast") {
-      // wait for terrain a little: a forecast without slope is still useful
+      // wait for terrain a little: a forecast without slope is still useful, and is run again
+      // when the terrain arrives (runForecast)
       await Promise.race([demReady, new Promise((r) => setTimeout(r, 8000))]);
       const result = forecast(grid, wx, m.issue, m.horizonH, init.observedUntil, DEFAULT_OPTIONS, true);
+      result.terrain = !!grid.slopeX;
       reply({ type: "forecast", req: m.req, result }, [result.tau.buffer]);
     } else if (m.type === "front") {
       reply({ type: "front", req: m.req, result: frontSpeed(grid.arrival, grid.width, grid.height, grid.res, m.t, m.windowH) });
@@ -173,7 +185,7 @@ async function handle(m: InitMsg | Request) {
       reply({ type: "frontSeries", req: m.req, t, p90, max });
     } else if (m.type === "hindcast") {
       const id = ++cancelHindcast;
-      await Promise.race([demReady, new Promise((r) => setTimeout(r, 8000))]);
+      await Promise.race([demReady, new Promise((r) => setTimeout(r, 30000))]);
       // first issue time: 12 h after the first burned cell, so there is spread to calibrate on
       let first = Infinity;
       for (let i = 0; i < grid.arrival.length; i++) if (grid.arrival[i] < first) first = grid.arrival[i];

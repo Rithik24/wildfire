@@ -563,6 +563,8 @@ export interface ForecastResult {
   /** hourly weather the model ran with over the horizon */
   wx: { t: number; kmh: number; toward: number; moist: number }[];
   ms: number;
+  /** ran with the slope of the terrain (false when the elevation had not loaded) */
+  terrain?: boolean;
 }
 
 /** Calibrate on the observed past and project the fire `horizonH` hours past `issue`. */
